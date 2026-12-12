@@ -1,0 +1,161 @@
+"""The HTTP service, with a model that needs no weights."""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from grobid_layout.api import create_app
+from grobid_layout.engine import LayoutEngine, Overloaded
+
+from .conftest import PAGE_HEIGHT, FakeModel, make_pdf, needs_poppler
+
+pytestmark = needs_poppler
+
+
+@pytest.fixture
+def client(settings):
+    settings.max_upload_mb = 1
+    settings.max_batch_files = 3
+    settings.max_pages = 20
+    app = create_app(engine=LayoutEngine(settings, model=FakeModel()))
+    with TestClient(app) as client:
+        deadline = time.time() + 30
+        while client.get("/ready").status_code != 200:
+            assert time.time() < deadline, client.get("/ready").text
+            time.sleep(0.02)
+        yield client
+
+
+def upload(path, name=None):
+    return {"file": (name or path.name, path.read_bytes(), "application/pdf")}
+
+
+def test_health_and_ready(client):
+    assert client.get("/health").json()["status"] == "ok"
+    ready = client.get("/ready").json()
+    assert ready["ready"] is True
+    assert ready["model"] == "fake-layout"
+    assert ready["device"] == "cpu"
+    assert ready["tuning"]["inference_workers"] >= 1
+
+
+def test_process_answers_with_typed_areas_under_elements(client, tmp_path):
+    """What grobid-client-python relies on: the PDF as the `file` part, a 200, and a JSON
+    object with the array GROBID takes under "elements"."""
+    pdf = make_pdf(tmp_path / "paper.pdf", [400, 500])
+    response = client.post("/process", files=upload(pdf))
+    assert response.status_code == 200
+    answer = response.json()
+    assert answer["filename"] == "paper.pdf"
+    assert answer["num_pages"] == 2
+    assert answer["num_elements"] == 2
+    assert answer["elements"] == [
+        {"page": 1, "x": 0, "y": 0, "width": 400, "height": PAGE_HEIGHT, "type": "figure"},
+        {"page": 2, "x": 0, "y": 0, "width": 500, "height": PAGE_HEIGHT, "type": "figure"},
+    ]
+    assert answer["processing_time_seconds"] >= 0
+    assert answer["model"] == "fake-layout"
+
+
+def test_raw_regions_filters_and_scores(client, tmp_path):
+    pdf = make_pdf(tmp_path / "paper.pdf", [400])
+    raw = client.post("/process?merge_captions=false&scores=true", files=upload(pdf)).json()
+    assert raw["elements"] == [
+        {"page": 1, "x": 0, "y": 0, "width": 400, "height": PAGE_HEIGHT, "type": "image", "score": 0.9}
+    ]
+    display = client.post("/process?merge_captions=false&filter=display", files=upload(pdf)).json()
+    assert [e["type"] for e in display["elements"]] == ["figure"]
+    paratext = client.post("/process?merge_captions=false&filter=paratext", files=upload(pdf)).json()
+    assert paratext["elements"] == []
+    assert client.post("/process?filter=unknown", files=upload(pdf)).status_code == 422
+
+
+def test_not_a_pdf(client):
+    response = client.post("/process", files={"file": ("notes.txt", b"hello", "text/plain")})
+    assert response.status_code == 400
+    assert "not a PDF" in response.json()["detail"]
+
+
+def test_the_name_of_the_file_does_not_matter(client, tmp_path):
+    pdf = make_pdf(tmp_path / "paper.pdf", [400])
+    assert client.post("/process", files=upload(pdf, "upload.bin")).status_code == 200
+
+
+def test_missing_file(client):
+    assert client.post("/process").status_code == 422
+
+
+def test_unreadable_pdf(client):
+    response = client.post(
+        "/process", files={"file": ("broken.pdf", b"%PDF-1.4\nnothing", "application/pdf")}
+    )
+    assert response.status_code == 422
+    assert "broken.pdf" in response.json()["detail"]
+
+
+def test_too_many_pages(client, tmp_path):
+    pdf = make_pdf(tmp_path / "long.pdf", [200] * 21)
+    assert client.post("/process", files=upload(pdf)).status_code == 413
+
+
+def test_too_large_an_upload(client):
+    body = b"%PDF-1.4\n" + b"0" * (2 << 20)
+    response = client.post("/process", files={"file": ("big.pdf", body, "application/pdf")})
+    assert response.status_code == 413
+    assert "1 MiB" in response.json()["detail"]
+
+
+def test_overload_is_a_503_with_retry_after(client, tmp_path, monkeypatch):
+    async def overloaded(pdf):
+        raise Overloaded("too many documents are waiting", retry_after=7)
+
+    monkeypatch.setattr(client.app.state.engine, "process", overloaded)
+    response = client.post("/process", files=upload(make_pdf(tmp_path / "paper.pdf", [400])))
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "7"
+
+
+def test_batch(client, tmp_path):
+    files = [
+        ("files", ("a.pdf", make_pdf(tmp_path / "a.pdf", [400]).read_bytes(), "application/pdf")),
+        ("files", ("b.pdf", b"%PDF-1.4\nnothing", "application/pdf")),
+        ("files", ("c.pdf", make_pdf(tmp_path / "c.pdf", [500, 600]).read_bytes(), "application/pdf")),
+    ]
+    answer = client.post("/batch", files=files).json()
+    assert [r["filename"] for r in answer["results"]] == ["a.pdf", "c.pdf"]
+    assert [r["num_pages"] for r in answer["results"]] == [1, 2]
+    assert [(e["filename"], e["status"]) for e in answer["errors"]] == [("b.pdf", 422)]
+    assert answer["summary"]["total_files"] == 3
+    assert answer["summary"]["successful"] == 2
+    assert answer["summary"]["failed"] == 1
+
+
+def test_batch_of_too_many_files(client, tmp_path):
+    pdf = make_pdf(tmp_path / "a.pdf", [400]).read_bytes()
+    files = [("files", (f"{i}.pdf", pdf, "application/pdf")) for i in range(4)]
+    assert client.post("/batch", files=files).status_code == 413
+
+
+def test_metrics(client, tmp_path):
+    client.post("/process", files=upload(make_pdf(tmp_path / "paper.pdf", [400])))
+    text = client.get("/metrics").text
+    assert "grobid_layout_pages_total" in text
+    assert 'grobid_layout_documents_total{outcome="ok"}' in text
+
+
+def test_not_ready_before_the_model_is_loaded(settings):
+    class NeverStarts(LayoutEngine):
+        async def start(self):
+            raise RuntimeError("no model here")
+
+    app = create_app(engine=NeverStarts(settings, model=FakeModel()))
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        deadline = time.time() + 10
+        while "no model here" not in client.get("/ready").text:
+            assert time.time() < deadline
+            time.sleep(0.02)
+        assert client.get("/ready").status_code == 503
+        response = client.post("/process", files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")})
+        assert response.status_code == 503

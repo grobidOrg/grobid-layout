@@ -1,0 +1,57 @@
+[project]
+name = "grobid-layout"
+version = "0.1.0"
+description = "Layout detection service for GROBID: the figure, table and paratext areas of a PDF, over HTTP"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "numpy>=1.26",
+    # OpenCV 4: the bicubic resize the model was evaluated with. OpenCV 5 is not checked yet.
+    "opencv-python-headless>=4.10,<5",
+    "pyyaml>=6",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "python-multipart>=0.0.20",
+    "prometheus-client>=0.21",
+    "huggingface-hub>=0.30",
+]
+
+[project.optional-dependencies]
+# Exactly one of the two: both provide the `onnxruntime` module.
+cpu = ["onnxruntime>=1.21"]
+gpu = ["onnxruntime-gpu[cuda,cudnn]>=1.21"]
+modal = ["modal>=1.4"]
+
+[project.scripts]
+grobid-layout = "grobid_layout.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.9"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["grobid_layout"]
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# zip() of sequences built together a line above: strict= adds nothing
+ignore = ["B905"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.File", "fastapi.Query"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: needs the ONNX model and poppler (pdftoppm, pdfinfo)"]
