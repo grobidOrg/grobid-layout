@@ -199,9 +199,14 @@ def info(args: argparse.Namespace) -> int:
         report["onnxruntime"] = ort.__version__
         report["providers"] = ort.get_available_providers()
         report["nvidia_gpu_visible"] = hardware.nvidia_gpu_visible()
+        report["nvidia_gpus"] = hardware.nvidia_gpu_count()
         device = _select_device(settings)
         report["device"] = device
-        report["tuning"] = asdict(Tuning.resolve(settings, device, cpus, cores))
+        gpus = 1
+        if device == hardware.CUDA:
+            gpus = len(hardware.cuda_devices(settings.device, report["nvidia_gpus"])[0])
+            report["gpus_used"] = gpus
+        report["tuning"] = asdict(Tuning.resolve(settings, device, cpus, cores, gpus))
     except ImportError:
         report["onnxruntime"] = None
     try:

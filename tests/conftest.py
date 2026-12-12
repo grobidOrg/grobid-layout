@@ -51,8 +51,12 @@ class FakeModel:
     """Stands for LayoutModel: every page gets one "image" box of its own size, so that a
     region tells which page it comes from, and the batches are recorded."""
 
-    def __init__(self, device: str = "cpu", delay: float = 0.0, fail: bool = False):
+    def __init__(self, device: str = "cpu", delay: float = 0.0, fail: bool = False, gpus: int = 0):
         self.device = device
+        self.replicas = max(1, gpus)
+        self.device_names = [f"{device}:{gpu}" for gpu in range(gpus)] or [device]
+        #: the session each batch was run on
+        self.batch_replicas: list[int] = []
         self.providers = ["FakeExecutionProvider"]
         self.config = SimpleNamespace(name="fake-layout", labels=("text", "image"))
         self.delay = delay
@@ -64,11 +68,12 @@ class FakeModel:
         height, width = bgr.shape[:2]
         return PreparedPage(np.zeros((2, 2, 3), dtype=np.uint8), width, height)
 
-    def detect(self, pages) -> list[np.ndarray]:
+    def detect(self, pages, replica: int = 0) -> list[np.ndarray]:
         if self.delay:
             time.sleep(self.delay)
         with self._lock:
             self.batches.append([page.width for page in pages])
+            self.batch_replicas.append(replica)
         if self.fail:
             raise RuntimeError("the model broke")
         return [np.asarray([[1, 0.9, 0, 0, page.width, page.height]], dtype=np.float32) for page in pages]

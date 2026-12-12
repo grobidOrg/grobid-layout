@@ -24,6 +24,7 @@ CUDA_PROVIDER = "CUDAExecutionProvider"
 COREML_PROVIDER = "CoreMLExecutionProvider"
 
 _NVIDIA_DEVICE = re.compile(r"nvidia\d+")
+_CUDA_DEVICES = re.compile(r"cuda:(\d+(?:,\d+)*)")
 
 
 class DeviceError(RuntimeError):
@@ -105,18 +106,55 @@ def _sysctl_int(name: str) -> int | None:
         return None
 
 
-def nvidia_gpu_visible(devices: Path = Path("/dev"), cuda_visible_devices: str | None = None) -> bool:
-    """Whether an NVIDIA GPU is given to this process: a device node /dev/nvidiaN (the NVIDIA
-    Container Toolkit creates them in a container only for the GPUs passed to it), and not
-    hidden by an empty or -1 CUDA_VISIBLE_DEVICES."""
+def nvidia_gpu_count(devices: Path = Path("/dev"), cuda_visible_devices: str | None = None) -> int:
+    """NVIDIA GPUs given to this process: the device nodes /dev/nvidiaN (the NVIDIA Container
+    Toolkit creates them in a container only for the GPUs passed to it), and no more than
+    CUDA_VISIBLE_DEVICES lists; none when it is empty or starts with -1."""
     if cuda_visible_devices is None:
         cuda_visible_devices = os.environ.get("CUDA_VISIBLE_DEVICES")
-    if cuda_visible_devices is not None and cuda_visible_devices.strip() in ("", "-1"):
-        return False
+    listed = None
+    if cuda_visible_devices is not None:
+        listed = 0
+        for entry in cuda_visible_devices.split(","):
+            # CUDA takes the GPUs listed up to the first entry it cannot use
+            if entry.strip() in ("", "-1"):
+                break
+            listed += 1
+        if not listed:
+            return 0
     try:
-        return any(_NVIDIA_DEVICE.fullmatch(entry) for entry in os.listdir(devices))
+        nodes = sum(1 for entry in os.listdir(devices) if _NVIDIA_DEVICE.fullmatch(entry))
     except OSError:
-        return False
+        return 0
+    return nodes if listed is None else min(nodes, listed)
+
+
+def nvidia_gpu_visible(devices: Path = Path("/dev"), cuda_visible_devices: str | None = None) -> bool:
+    """Whether an NVIDIA GPU is given to this process, see nvidia_gpu_count."""
+    return nvidia_gpu_count(devices, cuda_visible_devices) > 0
+
+
+def split_device(device: str | None) -> tuple[str, list[int]]:
+    """The device without its GPUs, and the GPUs it names: "cuda:0,2" is ("cuda", [0, 2]),
+    and any other device comes back in lower case with no GPU."""
+    wanted = (device or AUTO).strip().lower() or AUTO
+    named = _CUDA_DEVICES.fullmatch(wanted)
+    if not named:
+        return wanted, []
+    return CUDA, list(dict.fromkeys(int(gpu) for gpu in named.group(1).split(",")))
+
+
+def cuda_devices(device: str | None, gpu_count: int) -> tuple[list[int], bool]:
+    """The GPUs of a device that runs on CUDA, as CUDA numbers them (from 0, among those of
+    CUDA_VISIBLE_DEVICES), and whether the device names them.
+
+    "cuda:0,2" names its GPUs, and each of them has to work. "cuda" and "auto" take every GPU
+    there is: gpu_count of them, see nvidia_gpu_count.
+    """
+    _, named = split_device(device)
+    if named:
+        return named, True
+    return list(range(max(1, gpu_count))), False
 
 
 def select_providers(
@@ -125,16 +163,18 @@ def select_providers(
     gpu_visible: bool,
     raw_providers: list[str] | None = None,
     cache_dir: str | None = None,
+    gpu: int = 0,
 ) -> tuple[str, list]:
     """The device to run on and the ONNX Runtime providers for it, most wanted first.
 
-    - "auto" (or empty): the NVIDIA GPU when one is visible and this ONNX Runtime has CUDA,
+    - "auto" (or empty): the NVIDIA GPUs when one is visible and this ONNX Runtime has CUDA,
       the CPU otherwise
     - "cpu": the CPU
-    - "cuda": the NVIDIA GPU, and an error when there is none or ONNX Runtime has no CUDA
+    - "cuda": the NVIDIA GPUs, and an error when there is none or ONNX Runtime has no CUDA;
+      "cuda:0,2" for some of them only, see cuda_devices
     - "coreml": Core ML (Apple GPU and Neural Engine), and an error when ONNX Runtime has not
     raw_providers, when given, is used as it is: for the providers this service does not know
-    (TensorRT, OpenVINO, DirectML).
+    (TensorRT, OpenVINO, DirectML). gpu: the GPU of the CUDA provider, one session runs on one.
     """
     if raw_providers:
         missing = [p for p in raw_providers if p not in available]
@@ -147,7 +187,7 @@ def select_providers(
             providers.append(CPU_PROVIDER)
         return CUSTOM, providers
 
-    wanted = (device or AUTO).strip().lower() or AUTO
+    wanted, _ = split_device(device)
     if wanted == AUTO:
         wanted = CUDA if CUDA_PROVIDER in available and gpu_visible else CPU
     elif wanted == CUDA:
@@ -169,11 +209,13 @@ def select_providers(
                 "the macOS build of onnxruntime"
             )
     elif wanted != CPU:
-        raise DeviceError(f'Unknown device "{device}": use one of {", ".join(DEVICES)}')
+        raise DeviceError(
+            f'Unknown device "{device}": use one of {", ".join(DEVICES)}, or "cuda:0,2" for some GPUs'
+        )
 
     if wanted == CUDA:
         options = {
-            "device_id": "0",
+            "device_id": str(gpu),
             # the batch size changes from one run to the next: the exhaustive search of the
             # convolution algorithms would be run again for each new one, and on a T4 it gave
             # nothing measurable (25 pages/s against 24)

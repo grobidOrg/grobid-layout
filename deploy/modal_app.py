@@ -12,7 +12,9 @@ deployed. Each prints its URL; the service is at <URL>/process, as on a machine 
 What is read from the environment when deploying (defaults in PROFILES below):
 
     GROBID_LAYOUT_MODAL_PROFILE     cpu | gpu
-    GROBID_LAYOUT_MODAL_GPU         GPU type of the gpu profile (T4, L4, A10, L40S, ...)
+    GROBID_LAYOUT_MODAL_GPU         GPU type of the gpu profile (T4, L4, A10, L40S, ...); with a
+                                    count, T4:4, a container has several and uses them all:
+                                    give it the cores and the memory for them
     GROBID_LAYOUT_MODAL_CPU         physical cores of a container
     GROBID_LAYOUT_MODAL_CPU_LIMIT   most cores it may use (default: Modal's, 16 above the request)
     GROBID_LAYOUT_MODAL_MEMORY      memory of a container, in MiB

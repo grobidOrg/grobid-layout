@@ -99,3 +99,41 @@ def test_cgroup_v1_quota(tmp_path):
 
 def test_cpu_counts_are_consistent():
     assert 1 <= hardware.physical_cores() <= hardware.available_cpus()
+
+
+def test_nvidia_gpu_count(tmp_path):
+    assert hardware.nvidia_gpu_count(tmp_path, None) == 0
+    for name in ("nvidiactl", "nvidia-uvm", "nvidia0", "nvidia1", "nvidia2", "nvidia3"):
+        (tmp_path / name).touch()
+    assert hardware.nvidia_gpu_count(tmp_path, None) == 4
+    # CUDA_VISIBLE_DEVICES leaves some out, by number or by name
+    assert hardware.nvidia_gpu_count(tmp_path, "2,3") == 2
+    assert hardware.nvidia_gpu_count(tmp_path, "GPU-8932f937, GPU-0d2b2ae7 ,GPU-7c1a5e0d") == 3
+    # CUDA takes the GPUs listed before the first entry it cannot use
+    assert hardware.nvidia_gpu_count(tmp_path, "1,-1,0") == 1
+    assert hardware.nvidia_gpu_count(tmp_path, "-1,0") == 0
+    assert hardware.nvidia_gpu_count(tmp_path, "") == 0
+    # no more than the GPUs there are
+    assert hardware.nvidia_gpu_count(tmp_path, "0,1,2,3,4,5") == 4
+
+
+def test_the_gpus_of_a_device():
+    assert hardware.split_device("CUDA:0,2") == ("cuda", [0, 2])
+    assert hardware.split_device("cuda:1,1,0") == ("cuda", [1, 0])
+    assert hardware.split_device("cuda") == ("cuda", [])
+    assert hardware.split_device(None) == ("auto", [])
+    # named GPUs are taken as they are; "cuda" and "auto" take every GPU
+    assert hardware.cuda_devices("cuda:3,1", 4) == ([3, 1], True)
+    assert hardware.cuda_devices("cuda", 4) == ([0, 1, 2, 3], False)
+    assert hardware.cuda_devices("auto", 2) == ([0, 1], False)
+    assert hardware.cuda_devices("cuda", 0) == ([0], False)
+
+
+def test_one_gpu_per_session():
+    device, providers = hardware.select_providers("cuda:0,2", WITH_CUDA, True, gpu=2)
+    assert device == "cuda"
+    assert providers[0][0] == CUDA_PROVIDER and providers[0][1]["device_id"] == "2"
+    assert hardware.select_providers("cuda", WITH_CUDA, True)[1][0][1]["device_id"] == "0"
+    for wrong in ("cuda:", "cuda:a", "cuda:0;1", "cuda0", "cpu:0"):
+        with pytest.raises(hardware.DeviceError, match="Unknown device"):
+            hardware.select_providers(wrong, WITH_CUDA, True)

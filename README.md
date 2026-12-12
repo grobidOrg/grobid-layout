@@ -4,7 +4,8 @@ Layout detection service for [GROBID](https://github.com/kermitt2/grobid): a PDF
 of its figures, tables and paratext out, as the *typed areas* GROBID takes.
 
 It runs [PP-DocLayout-L](https://huggingface.co/PaddlePaddle/PP-DocLayout-L), or another of
-the PP-DocLayout models, with ONNX Runtime, on a CPU, an NVIDIA GPU or a Mac, as a standalone server or on [Modal](https://modal.com), and
+the PP-DocLayout models, with ONNX Runtime, on a CPU, one or several NVIDIA GPUs or a Mac, as a
+standalone server or on [Modal](https://modal.com), and
 is built to stay up under more load than it can process: pages of all the documents in flight
 share the inferences, everything that queues is bounded, and a document waits for its turn
 rather than being refused.
@@ -109,8 +110,8 @@ repository laid out in the same way.
 | `POST /process` | One PDF, as the multipart part `file`. |
 | `POST /batch` | Several PDFs, as parts named `files` (64 at most): `results`, `errors`, `summary`. |
 | `GET /health` | 200 as long as the process is alive. |
-| `GET /ready` | 200 once the model is loaded, with the device and the sizing in force; 503 before. |
-| `GET /metrics` | Prometheus: documents by outcome, pages, batch sizes, time per stage, queue depths. |
+| `GET /ready` | 200 once the model is loaded, with the devices in use (`"devices": ["cuda:0", "cuda:1"]`) and the sizing in force; 503 before. |
+| `GET /metrics` | Prometheus: documents by outcome, pages (in all and per device), batch sizes, time per stage, queue depths. |
 | `GET /docs` | OpenAPI. |
 
 `/process` answers:
@@ -156,9 +157,10 @@ Without a server, `grobid-layout predict paper.pdf -o out/` writes `out/paper.ty
 
 | `--device` | Runs on | Status |
 |---|---|---|
-| `auto` (default) | the NVIDIA GPU if ONNX Runtime can use one, else the CPU | |
+| `auto` (default) | the NVIDIA GPUs if ONNX Runtime can use one, else the CPU | |
 | `cpu` | CPU, x86-64 or arm64 | tested: Linux x86-64 here and on Modal |
-| `cuda` | NVIDIA GPU | tested: T4 on Modal |
+| `cuda` | every NVIDIA GPU of the machine | tested: T4 on Modal, 1 and 4 GPUs |
+| `cuda:0,2` | these GPUs only, as CUDA numbers them | tested: T4 on Modal |
 | `coreml` | Apple GPU / Neural Engine, through CoreML | written, **never run**: no Mac at hand |
 | `--providers A,B` | any ONNX Runtime provider of your build (TensorRT, OpenVINO, DirectML) | passed through, untested |
 
@@ -167,6 +169,14 @@ A device asked for by name that cannot be used is an error, not a silent fall ba
 - **NVIDIA**: the `gpu` extra installs ONNX Runtime for CUDA together with the CUDA and cuDNN
   libraries as wheels, so the machine only needs the driver. ONNX Runtime 1.27 and later is
   built for CUDA 13, which needs a recent driver (Modal's, 610, is fine).
+- **Several GPUs**: one process uses them all. Each GPU gets its own session, with its copy of
+  the model and its 2 inferences, and all of them take pages from the same queue, so a GPU
+  that is free takes the next pages. The GPUs are counted from the device nodes
+  (`/dev/nvidiaN`) and `CUDA_VISIBLE_DEVICES`. One that was counted but cannot be used is left
+  out with a warning; one named in `cuda:0,2` that cannot be used is an error. `/ready` lists
+  the devices in use, and `grobid_layout_device_pages_total` counts the pages of each. The
+  cores render and decode the pages for all the GPUs: 4 cores per T4 were enough in the tests
+  (see *Measurements*); fewer was not tried.
 - **Mac**: `--device cpu` is the same code as Linux arm64 and is expected to work as is.
   `--device coreml` is opt-in until someone measures it: `grobid-layout bench --device coreml`
   against `--device cpu` tells in a minute whether it is worth it on your machine.
@@ -177,14 +187,15 @@ below come from.
 
 ## Under load
 
-- **One model, shared.** A single ONNX Runtime session serves every request. Pages, not
-  documents, are what is scheduled: the pages of all the documents in flight go through the
-  same inferences, in batches on a GPU.
+- **One model, shared.** A single ONNX Runtime session serves every request, or one session
+  per GPU when there are several. Pages, not documents, are what is scheduled: the pages of all
+  the documents in flight go through the same inferences, in batches on a GPU, and wait in one
+  queue whatever the number of GPUs.
 - **Sized from the machine.** CPU count is read from the affinity mask and the container quota.
   On a CPU, the model costs about a second of one core per page and gains little from more
   threads (8 cores: 2.9 pages/s as one inference of 8 threads, 6.1 as 8 inferences of 1), so the
-  service runs one single-thread inference per physical core. On a GPU: 2 inferences at once,
-  batches of up to 8 pages, every CPU on rendering.
+  service runs one single-thread inference per physical core. On a GPU: 2 inferences at once
+  per GPU, batches of up to 8 pages, every CPU on rendering.
 - **Bounded.** Uploads are streamed to disk and refused beyond `max_upload_mb`; documents are
   rendered 16 pages at a time, so a 500-page thesis is never in memory at once; the page queue
   holds resized images (1.2 MB each). Measured: 1.4 GB of memory at most with 12 inferences on a
@@ -204,7 +215,7 @@ them all. Zero means "according to the machine".
 |---|---|---|
 | `device` | `auto` | |
 | `cpu_cores` | detected | cores the service sizes itself for, on a machine it shares |
-| `inference_workers` | CPU: cores; GPU: 2 | inferences at the same time |
+| `inference_workers` | CPU: cores; GPU: 2 per GPU | inferences at the same time |
 | `intra_op_threads` | CPU: 1; GPU: 2 | threads of each |
 | `max_batch_size` | CPU: 1; GPU: 8 | pages per inference |
 | `max_batch_wait_ms` | CPU: 0; GPU: 2 | how long a batch waits for more pages |
@@ -212,7 +223,7 @@ them all. Zero means "according to the machine".
 | `max_queued_docs` | 1000 | documents waiting before a 503 |
 | `queue_timeout_s` | 600 | longest wait of a document before a 503 |
 | `max_upload_mb`, `max_pages` | 200, 2000 | limits of a document |
-| `processes` | 1 | server processes, each with its own model; the machine is divided between them |
+| `processes` | 1 | server processes, each with its own model (on every GPU); the machine is divided between them |
 | `dpi`, `threshold` | 72, model's (0.5) | what the model was evaluated with: changing them changes the boxes |
 
 ## Modal
@@ -221,6 +232,11 @@ them all. Zero means "according to the machine".
 uv sync --extra cpu --extra modal
 modal deploy deploy/modal_app.py                                   # CPU containers
 GROBID_LAYOUT_MODAL_PROFILE=gpu modal deploy deploy/modal_app.py   # T4 containers
+
+# containers with 4 GPUs each, and the cores and the memory to feed them
+GROBID_LAYOUT_MODAL_PROFILE=gpu GROBID_LAYOUT_MODAL_GPU=T4:4 GROBID_LAYOUT_MODAL_CPU=16 \
+    GROBID_LAYOUT_MODAL_MEMORY=32768 GROBID_LAYOUT_MODAL_MAX_INPUTS=128 \
+    GROBID_LAYOUT_MODAL_TARGET_INPUTS=64 modal deploy deploy/modal_app.py
 ```
 
 The two profiles are two applications, `grobid-layout-cpu` and `grobid-layout-gpu`; each prints
@@ -244,6 +260,10 @@ Things to know:
   sized for what was asked (`GROBID_LAYOUT_CPU_CORES`).
 - `modal run deploy/modal_app.py::bench --configs 8x1,4x2 --batches 1,8` measures the model in a
   container of the profile, to size another kind of container.
+- **More GPUs, or more containers?** The `gpu` profile gives each container one T4 and lets
+  Modal add containers with the load, which is the simplest way to more GPUs there. A
+  container with several GPUs (`GROBID_LAYOUT_MODAL_GPU=T4:4`) uses them all; give it about 4
+  cores per GPU and more requests at once (`MAX_INPUTS`), as in the command above.
 
 ## Docker
 
@@ -257,6 +277,8 @@ docker run --rm -p 8080:8080 --gpus all -v ...:/model:ro grobid-layout:gpu
 
 The model is mounted at `/model`; with `--build-arg MODEL_REPO=ORG/NAME`, it is downloaded
 from the Hugging Face Hub into the image instead. `deploy/docker/compose.yaml` has both services.
+The GPU service uses every GPU the container is given: `--gpus all`, or `--gpus '"device=0,1"'`
+for some of them.
 
 **Not tested**: there was no Docker on the machine this was developed on. The image installs
 the same packages, in the same way, as the Modal image, which is built and run.
@@ -271,6 +293,9 @@ the same packages, in the same way, as the Modal image, which is built and run.
 | Modal, 1 container, T4 + 4 cores | 4 | 24.3 | 2.4 | 1.6 s | 2.6 s |
 | | 16 | 29.0 | 2.9 | 5.4 s | 7.4 s |
 | | 48 | 28.8 | 2.9 | 14.7 s | 22.0 s |
+| Modal, 1 container, 4 T4 + 16 cores | 16 | 95.4 | 9.6 | 1.6 s | 2.6 s |
+| | 48 | 108.5 | 10.9 | 4.1 s | 5.4 s |
+| | 96 | 107.0 | 10.7 | 7.8 s | 13.6 s |
 | Modal, 1 container, 8 cores | 32 | 5.6 to 12.3 | 0.6 to 1.2 | | |
 | Modal, `cpu` profile as deployed, 10 containers warm | 48 | 53.8 | 5.4 | 6.9 s | 13.6 s |
 | same, while scaling from 1 container to 10 | 48 | 28.9 | 2.9 | 8.7 s | 45.3 s |
@@ -282,6 +307,9 @@ after a cold start.
   which it costs 1.4 s, hence the range. Throughput is the number of cores divided by that.
 - **On a T4 the GPU is the limit**: 25 pages/s for the model alone, whatever the batch size
   (1 to 32) and the number of inferences at once (1 to 4). Larger GPUs were not measured.
+- **GPUs add up**: in a container with 4 T4, the model alone gave 25.9 pages/s on one GPU, 52.8
+  on two and 111.9 on the four. The service on the four did 108 pages/s (the 100 PDFs sent 3
+  times per level), each GPU taking a quarter of the pages (2,217 to 2,299 of 9,024).
 - **Cost**, from Modal's list prices and these throughputs, for containers kept busy: about
   $0.008 per 1,000 pages on a T4 container, $0.010 to $0.022 on CPU containers.
 

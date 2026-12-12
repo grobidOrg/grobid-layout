@@ -44,6 +44,7 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              count: 1
+              # the service uses every GPU it is given: `count: 1`, or device_ids, for fewer
+              count: all
               capabilities: [gpu]
     restart: unless-stopped

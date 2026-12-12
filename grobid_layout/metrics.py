@@ -29,6 +29,11 @@ DOCUMENTS = Counter(
     ["outcome"],
 )
 PAGES = Counter("grobid_layout_pages_total", "Pages run through the layout model")
+DEVICE_PAGES = Counter(
+    "grobid_layout_device_pages_total",
+    "Pages run through the layout model, by device: cpu, or cuda:0, cuda:1 for each GPU",
+    ["device"],
+)
 BATCHES = Counter("grobid_layout_batches_total", "Inferences run")
 BATCH_SIZE = Histogram(
     "grobid_layout_batch_size", "Pages per inference", buckets=(1, 2, 4, 8, 16, 32, 64, 128)

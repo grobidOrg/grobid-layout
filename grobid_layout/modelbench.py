@@ -27,15 +27,19 @@ def _measure(model: LayoutModel, workers: int, batch: int, pages: int) -> tuple[
     batches = [[page] * batch for _ in range(max(2 * workers, pages // batch))]
     latencies: list[float] = []
 
-    def run(pages_of_batch):
+    # with several GPUs the batches go to each in turn, as the inferences of the service do
+    replicas = [i % model.replicas for i in range(len(batches))]
+
+    def run(pages_of_batch, replica):
         begin = time.perf_counter()
-        model.detect(pages_of_batch)
+        model.detect(pages_of_batch, replica)
         latencies.append(time.perf_counter() - begin)
 
     with ThreadPoolExecutor(workers) as pool:
-        list(pool.map(model.detect, batches[:workers]))  # warm-up
+        warm_up = max(workers, model.replicas)
+        list(pool.map(model.detect, batches[:warm_up], replicas[:warm_up]))
         begin = time.perf_counter()
-        list(pool.map(run, batches))
+        list(pool.map(run, batches, replicas))
         wall = time.perf_counter() - begin
     return len(batches) * batch / wall, float(np.median(latencies))
 
@@ -66,6 +70,7 @@ def run(
             results.append(
                 {
                     "device": model.device,
+                    "devices": model.device_names,
                     "workers": workers,
                     "threads": threads,
                     "batch": batch,

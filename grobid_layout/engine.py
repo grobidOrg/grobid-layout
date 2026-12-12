@@ -10,6 +10,8 @@ What keeps this going under load:
   documents are in flight.
 - One ONNX Runtime session, with one copy of the weights, runs several inferences at once.
   ONNX Runtime, OpenCV and pdftoppm all work outside the Python interpreter lock.
+- With several GPUs, each has its session and its inferences, and all take their pages from
+  the same queue: a GPU that is free takes the next pages, whatever the others are doing.
 - Every stage is bounded: documents in flight, pdftoppm processes, pages waiting for the
   model. A stage that is full holds back the one before it, up to the documents waiting for
   their turn, so the memory used does not depend on the load.
@@ -118,6 +120,7 @@ class LayoutEngine:
         self.tuning: Tuning | None = None
         self.started = False
         self._cpus = (0, 0)
+        self._devices: list[str] = []
         self._queue: asyncio.Queue[_PageJob] | None = None
         self._render_slots: asyncio.Semaphore | None = None
         self._infer_pool: ThreadPoolExecutor | None = None
@@ -146,8 +149,18 @@ class LayoutEngine:
         if self.model is None:
             self.model, self.tuning = await loop.run_in_executor(None, self._load_model, cpus, cores)
         else:
-            self.tuning = Tuning.resolve(settings, self.model.device, cpus, cores)
+            self.tuning = Tuning.resolve(settings, self.model.device, cpus, cores, _replicas(self.model))
         tuning = self.tuning
+        replicas = _replicas(self.model)
+        self._devices = list(getattr(self.model, "device_names", None) or [self.model.device])
+        if tuning.inference_workers < replicas:
+            logger.warning(
+                "%d inference(s) at a time for %d GPUs: %s will not be used. Leave inference_workers "
+                "at 0, or give it at least one per GPU",
+                tuning.inference_workers,
+                replicas,
+                ", ".join(self._devices[tuning.inference_workers :]),
+            )
         # on a CPU, pages are spread over the idle inferences rather than batched into one
         self._spread = self.model.device == hardware.CPU
 
@@ -156,14 +169,15 @@ class LayoutEngine:
         self._infer_pool = ThreadPoolExecutor(tuning.inference_workers, thread_name_prefix="layout-infer")
         self._cpu_pool = ThreadPoolExecutor(tuning.preprocess_workers, thread_name_prefix="layout-page")
         self._workers = [
-            asyncio.create_task(self._inference_loop(), name=f"layout-inference-{i}")
+            # one after the other over the sessions: every GPU has an inference before any has two
+            asyncio.create_task(self._inference_loop(i % replicas), name=f"layout-inference-{i}")
             for i in range(tuning.inference_workers)
         ]
         self.started = True
         logger.info(
             "Layout engine ready: %s on %s, %d CPU(s) (%d core(s)), %s, %s",
             self.model.config.name,
-            self.model.device,
+            ", ".join(self._devices),
             cpus,
             cores,
             ", ".join(f"{k}={v:g}" for k, v in asdict(tuning).items()),
@@ -181,8 +195,11 @@ class LayoutEngine:
             hardware.nvidia_gpu_visible(),
             settings.raw_providers(),
         )
+        gpus = 1
+        if device == hardware.CUDA:
+            gpus = len(hardware.cuda_devices(settings.device, hardware.nvidia_gpu_count())[0])
         while True:
-            tuning = Tuning.resolve(settings, device, cpus, cores)
+            tuning = Tuning.resolve(settings, device, cpus, cores, gpus)
             model = LayoutModel(
                 directory,
                 device=settings.device if device != hardware.CPU else hardware.CPU,
@@ -195,7 +212,10 @@ class LayoutEngine:
             if model.device == device:
                 break
             # "auto" found a GPU that ONNX Runtime could not use: size the service for the CPU
-            device = model.device
+            device, gpus = model.device, 1
+        if model.replicas != gpus:
+            # some of the GPUs counted could not be used: the sizing is for those that can
+            tuning = Tuning.resolve(settings, device, cpus, cores, model.replicas)
         begin = time.perf_counter()
         sizes = sorted({1, tuning.max_batch_size} | ({tuning.max_batch_size // 2} - {0}))
         model.warm_up(sizes)
@@ -221,6 +241,7 @@ class LayoutEngine:
         return {
             "model": self.model.config.name if self.model else self.settings.model,
             "device": self.model.device if self.model else None,
+            "devices": list(self._devices),
             "providers": list(self.model.providers) if self.model else [],
             "dpi": self.settings.dpi,
             "cpus": self._cpus[0],
@@ -368,7 +389,8 @@ class LayoutEngine:
 
     # -- inference
 
-    async def _inference_loop(self) -> None:
+    async def _inference_loop(self, replica: int = 0) -> None:
+        """Take pages from the queue and run them on one session of the model, for ever."""
         loop = asyncio.get_running_loop()
         queue = self._queue
         wait = self.tuning.max_batch_wait_ms / 1000.0
@@ -396,7 +418,9 @@ class LayoutEngine:
             for job in jobs:
                 metrics.STAGE_SECONDS.labels("queue").observe(taken - job.queued_at)
             try:
-                results = await loop.run_in_executor(self._infer_pool, self._infer, [j.page for j in jobs])
+                results = await loop.run_in_executor(
+                    self._infer_pool, self._infer, [j.page for j in jobs], replica
+                )
             except asyncio.CancelledError:
                 for job in jobs:
                     if not job.future.done():
@@ -423,14 +447,20 @@ class LayoutEngine:
             limit = min(limit, max(1, math.ceil((self._queue.qsize() + 1) / (self._idle + 1))))
         return limit
 
-    def _infer(self, pages: list[PreparedPage]) -> list[np.ndarray]:
+    def _infer(self, pages: list[PreparedPage], replica: int = 0) -> list[np.ndarray]:
         begin = time.perf_counter()
-        boxes = self.model.detect(pages)
+        boxes = self.model.detect(pages, replica)
         metrics.STAGE_SECONDS.labels("inference").observe(time.perf_counter() - begin)
         metrics.BATCHES.inc()
         metrics.BATCH_SIZE.observe(len(pages))
         metrics.PAGES.inc(len(pages))
+        metrics.DEVICE_PAGES.labels(self._devices[replica]).inc(len(pages))
         return boxes
+
+
+def _replicas(model: Any) -> int:
+    """Sessions of the model the inferences are shared out between."""
+    return max(1, int(getattr(model, "replicas", 1)))
 
 
 async def _gather_or_cancel(tasks: list[asyncio.Task]) -> None:

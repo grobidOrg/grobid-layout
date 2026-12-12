@@ -69,6 +69,47 @@ def test_batches_take_their_pages_from_several_documents(tmp_path, settings):
     assert max(len(batch) for batch in model.batches) <= 8
 
 
+def test_several_gpus_share_the_pages(tmp_path, settings):
+    settings.max_batch_size = 2
+    settings.max_batch_wait_ms = 0
+    model = FakeModel(device="cuda", gpus=4, delay=0.05)
+    pdfs = [make_pdf(tmp_path / f"{i}.pdf", [200 + 20 * i] * 4) for i in range(8)]
+
+    async def scenario():
+        engine = await started(settings, model)
+        try:
+            documents = await asyncio.gather(*(engine.process(pdf) for pdf in pdfs))
+            return documents, engine.info()
+        finally:
+            await engine.stop()
+
+    documents, info = run(scenario())
+    assert [widths(d) for d in documents] == [[200 + 20 * i] * 4 for i in range(8)]
+    assert model.pages == 32
+    # two inferences per GPU, and every GPU had its share of the batches
+    assert info["tuning"]["inference_workers"] == 8
+    assert info["devices"] == ["cuda:0", "cuda:1", "cuda:2", "cuda:3"]
+    assert set(model.batch_replicas) == {0, 1, 2, 3}
+    assert min(model.batch_replicas.count(gpu) for gpu in range(4)) >= 2
+
+
+def test_fewer_inferences_than_gpus_is_said(settings, caplog):
+    settings.inference_workers = 2
+    model = FakeModel(device="cuda", gpus=4)
+
+    async def scenario():
+        engine = await started(settings, model)
+        try:
+            return engine.info()
+        finally:
+            await engine.stop()
+
+    with caplog.at_level("WARNING", logger="grobid_layout.engine"):
+        info = run(scenario())
+    assert info["tuning"]["inference_workers"] == 2
+    assert "cuda:2, cuda:3 will not be used" in caplog.text
+
+
 def test_on_a_cpu_pages_are_spread_over_the_idle_inferences(settings):
     settings.max_batch_size = 4
     settings.inference_workers = 4
@@ -232,6 +273,12 @@ def test_tuning_follows_the_device():
     gpu = Tuning.resolve(Settings(), "cuda", cpus=8, cores=4)
     assert gpu.max_batch_size > 1 and gpu.max_batch_wait_ms > 0
     assert gpu.render_workers == 8
+    # each GPU has its inferences, and the queues follow
+    four = Tuning.resolve(Settings(), "cuda", cpus=8, cores=4, gpus=4)
+    assert four.inference_workers == 4 * gpu.inference_workers
+    assert four.page_queue_size == 4 * gpu.page_queue_size
+    assert four.max_inflight_docs > gpu.max_inflight_docs
+    assert Tuning.resolve(Settings(inference_workers=3), "cuda", 8, 4, gpus=4).inference_workers == 3
     # the server processes share the machine
     assert Tuning.resolve(Settings(processes=3), "cpu", cpus=24, cores=12).inference_workers == 4
     # what is set is kept

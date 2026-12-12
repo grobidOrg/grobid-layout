@@ -84,3 +84,47 @@ def test_every_model_of_a_directory_of_models(name):
     for a, b in zip(together, alone):
         assert a.shape == b.shape
         np.testing.assert_allclose(a, b, atol=0.05)
+
+
+def test_one_session_per_gpu(model_dir, monkeypatch):
+    """Several GPUs, played by the CPU: the model opens a session for each, on its own GPU,
+    and any of them gives the same boxes."""
+    from grobid_layout import hardware  # noqa: PLC0415
+    from grobid_layout.model import LayoutModel  # noqa: PLC0415
+
+    asked: list[int] = []
+    broken: set[int] = set()
+
+    def providers(device, available, gpu_visible, raw_providers=None, cache_dir=None, gpu=0):
+        asked.append(gpu)
+        if gpu in broken:
+            raise hardware.DeviceError(f"GPU {gpu} does not answer")
+        return hardware.CUDA, [hardware.CPU_PROVIDER]
+
+    monkeypatch.setattr(hardware, "select_providers", providers)
+    monkeypatch.setattr(hardware, "nvidia_gpu_count", lambda *args: 3)
+
+    model = LayoutModel(model_dir, device="cuda", intra_op_threads=2)
+    assert asked == [0, 1, 2]
+    assert (model.replicas, model.gpus) == (3, [0, 1, 2])
+    assert model.device_names == ["cuda:0", "cuda:1", "cuda:2"]
+    assert len({id(session) for session in model.sessions}) == 3
+    image = np.full((842, 595, 3), 255, dtype=np.uint8)
+    image[200:500, 100:500] = 40
+    pages = [model.prepare(image)]
+    model.warm_up([1])
+    first = model.detect(pages)[0]
+    assert len(first)
+    for replica in (1, 2):
+        np.testing.assert_array_equal(model.detect(pages, replica)[0], first)
+
+    # the GPUs named are those used, in the order given
+    asked.clear()
+    assert LayoutModel(model_dir, device="cuda:2,0", intra_op_threads=2).gpus == [2, 0]
+    assert asked == [2, 0]
+
+    # a GPU that was only counted and does not work is left out; one that was named is an error
+    broken.add(1)
+    assert LayoutModel(model_dir, device="cuda", intra_op_threads=2).gpus == [0, 2]
+    with pytest.raises(hardware.DeviceError, match="GPU 1 does not answer"):
+        LayoutModel(model_dir, device="cuda:0,1", intra_op_threads=2)

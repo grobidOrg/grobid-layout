@@ -37,7 +37,10 @@ class Settings:
     )
     model_repo: str = _setting("", "Hugging Face repository of the exported model")
     model_revision: str = _setting("", "revision of model_repo")
-    device: str = _setting(hardware.AUTO, '"auto", "cpu", "cuda" or "coreml"')
+    device: str = _setting(
+        hardware.AUTO,
+        '"auto", "cpu", "cuda" (every NVIDIA GPU), "cuda:0,2" (these GPUs only) or "coreml"',
+    )
     providers: str = _setting(
         "", "ONNX Runtime providers to use instead of those of the device, separated by commas"
     )
@@ -50,7 +53,9 @@ class Settings:
         "physical cores the service sizes itself for, when they are not those it can see: a "
         "machine shared with other programs, a container whose limit is not its share",
     )
-    inference_workers: int = _setting(0, "inferences running at the same time")
+    inference_workers: int = _setting(
+        0, "inferences running at the same time; with several GPUs, shared out between them"
+    )
     intra_op_threads: int = _setting(0, "ONNX Runtime threads of each inference")
     max_batch_size: int = _setting(0, "pages per inference, taken from all the documents in flight")
     max_batch_wait_ms: float = _setting(
@@ -161,10 +166,11 @@ class Tuning:
     page_queue_size: int
 
     @classmethod
-    def resolve(cls, settings: Settings, device: str, cpus: int, cores: int) -> Tuning:
+    def resolve(cls, settings: Settings, device: str, cpus: int, cores: int, gpus: int = 1) -> Tuning:
         """
         device: where the model runs. cpus: logical CPUs of this process. cores: its physical
-        cores. Both are divided between the server processes.
+        cores. Both are divided between the server processes. gpus: the GPUs the model runs
+        on, each with its own session.
 
         On a CPU the model is the bottleneck, about a second of one core per page, and what
         it gets from more threads is far from what it gets from more inferences (8 cores: 2.9
@@ -175,12 +181,13 @@ class Tuning:
         GPU gives its 25 pages/s from a batch of 1 to a batch of 32 and with 1 to 4 inferences
         at once, so the batches are kept moderate, for the latency and the memory (4 batches of
         32 at once do not fit in 16 GB); every CPU is on rendering and decoding the pages.
+        With several GPUs each gets its 2 inferences, fed from the same queue of pages.
         """
         cpus = max(1, cpus // settings.processes)
         cores = max(1, cores // settings.processes)
         on_gpu = device not in (hardware.CPU,)
         if on_gpu:
-            workers, threads, batch, wait = 2, min(2, cores), 8, 2.0
+            workers, threads, batch, wait = 2 * max(1, gpus), min(2, cores), 8, 2.0
             render = preprocess = cpus
         else:
             workers, threads, batch, wait = cores, 1, 1, 0.0

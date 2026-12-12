@@ -8,7 +8,8 @@ uses, and a mask per box, which is not used.
 
 The model directory holds the PaddleX export: inference.yml (labels, pre-processing, default
 threshold) and inference.onnx. One ONNX Runtime session serves every request: its run() can be
-called from several threads at once, all sharing one copy of the weights.
+called from several threads at once, all sharing one copy of the weights. With several NVIDIA
+GPUs there is one session per GPU, each with its copy.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -148,7 +150,8 @@ def check_preprocessing(steps: list[dict[str, Any]], source: Any = "inference.ym
 
 
 class LayoutModel:
-    """The ONNX Runtime session of a layout model and the processing around it."""
+    """The ONNX Runtime sessions of a layout model, one per GPU and one otherwise, and the
+    processing around them."""
 
     def __init__(
         self,
@@ -161,7 +164,7 @@ class LayoutModel:
         cache_dir: str | None = None,
     ):
         """
-        device: "auto", "cpu", "cuda" or "coreml", see hardware.select_providers.
+        device: "auto", "cpu", "cuda", "cuda:0,2" or "coreml", see hardware.select_providers.
         intra_op_threads: threads of each inference, 0 for ONNX Runtime's default (one per
         physical core). threshold: detection score threshold, 0 keeps the default of the model.
         dpi: resolution the pages are rendered at, to bring the boxes back to points.
@@ -184,9 +187,29 @@ class LayoutModel:
         self._normalise_offset = bool(np.any(self._beta != 0))
 
         begin = time.perf_counter()
+        gpus, named = hardware.cuda_devices(device, hardware.nvidia_gpu_count())
         self.session, self.device = self._create_session(
-            onnx_file, device, raw_providers, intra_op_threads, cache_dir
+            onnx_file, device, raw_providers, intra_op_threads, cache_dir, gpus[0]
         )
+        #: one session per GPU, a single one on any other device
+        self.sessions = [self.session]
+        #: the GPUs of the sessions, as CUDA numbers them; empty on any other device
+        self.gpus: list[int] = []
+        if self.device == hardware.CUDA:
+            self.gpus = [gpus[0]]
+            for gpu in gpus[1:]:
+                try:
+                    session, _ = self._create_session(
+                        onnx_file, device, raw_providers, intra_op_threads, cache_dir, gpu, fall_back=False
+                    )
+                except (ModelError, hardware.DeviceError) as e:
+                    if named:
+                        raise
+                    # counted from the device nodes, which CUDA may not all take
+                    logger.warning("GPU %d cannot be used and is left out: %s", gpu, e)
+                    continue
+                self.sessions.append(session)
+                self.gpus.append(gpu)
         self.providers = self.session.get_providers()
         self._inputs = [i.name for i in self.session.get_inputs()]
         # the batch size of the graph when it is fixed (PP-DocLayout-S and -M: 1), else 0
@@ -218,14 +241,27 @@ class LayoutModel:
             "Layout model %s loaded from %s on %s (%s) in %.1f s, %s thread(s) per inference",
             self.config.name,
             model_dir,
-            self.device,
+            ", ".join(self.device_names),
             ", ".join(self.providers),
             time.perf_counter() - begin,
             intra_op_threads if intra_op_threads > 0 else "default",
         )
 
+    @property
+    def replicas(self) -> int:
+        """Sessions the inferences are shared out between: run() and detect() take one."""
+        return len(self.sessions)
+
+    @property
+    def device_names(self) -> list[str]:
+        """What each session runs on: "cuda:0", "cuda:1"; elsewhere the device alone."""
+        return [f"{self.device}:{gpu}" for gpu in self.gpus] or [self.device]
+
     @staticmethod
-    def _create_session(onnx_file, device, raw_providers, intra_op_threads, cache_dir):
+    def _create_session(onnx_file, device, raw_providers, intra_op_threads, cache_dir, gpu=0, fall_back=True):
+        """A session on the device, on the given GPU when that is CUDA. fall_back: with the
+        device "auto", take the CPU when ONNX Runtime cannot use the GPU; else that is an
+        error, as it is for a device asked for by name."""
         try:
             import onnxruntime as ort
         except ImportError as e:
@@ -235,7 +271,12 @@ class LayoutModel:
             ) from e
 
         resolved, providers = hardware.select_providers(
-            device, ort.get_available_providers(), hardware.nvidia_gpu_visible(), raw_providers, cache_dir
+            device,
+            ort.get_available_providers(),
+            hardware.nvidia_gpu_visible(),
+            raw_providers,
+            cache_dir,
+            gpu,
         )
         if hardware.CUDA_PROVIDER in hardware.provider_names(providers) and hasattr(ort, "preload_dlls"):
             # the CUDA and cuDNN libraries installed by pip (nvidia-* wheels), when there are
@@ -265,7 +306,8 @@ class LayoutModel:
                 "For CUDA it needs the CUDA and cuDNN libraries of its build "
                 '(pip install "onnxruntime-gpu[cuda,cudnn]") and a GPU driver recent enough for them'
             )
-            if (device or hardware.AUTO).strip().lower() in ("", hardware.AUTO) and not raw_providers:
+            automatic = hardware.split_device(device)[0] == hardware.AUTO and not raw_providers
+            if automatic and fall_back:
                 logger.warning("%s. Layout detection runs on the CPU", message)
                 resolved = hardware.CPU
             else:
@@ -291,9 +333,10 @@ class LayoutModel:
 
     # -- inference
 
-    def run(self, pages: Sequence[PreparedPage]) -> list[np.ndarray]:
+    def run(self, pages: Sequence[PreparedPage], replica: int = 0) -> list[np.ndarray]:
         """Raw boxes [class, score, x1, y1, x2, y2] of every page of the batch, in pixels of
-        the page images; for PP-DocLayoutV3 with a 7th value, the rank in the reading order."""
+        the page images; for PP-DocLayoutV3 with a 7th value, the rank in the reading order.
+        replica: the session to run on, below replicas."""
         n = len(pages)
         if n == 0:
             return []
@@ -301,7 +344,7 @@ class LayoutModel:
             if n % self.fixed_batch:
                 raise ModelError(f"{self.config.name} takes batches of {self.fixed_batch}, not {n}")
             step = self.fixed_batch
-            return [boxes for i in range(0, n, step) for boxes in self.run(pages[i : i + step])]
+            return [boxes for i in range(0, n, step) for boxes in self.run(pages[i : i + step], replica)]
         h, w = self.config.input_height, self.config.input_width
         image = np.stack([page.image for page in pages]).astype(np.float32)
         image *= self._alpha
@@ -315,7 +358,7 @@ class LayoutModel:
                 [[h / page.height, w / page.width] for page in pages], dtype=np.float32
             )
         try:
-            boxes, counts = self.session.run(self._outputs, feeds)
+            boxes, counts = self.sessions[replica].run(self._outputs, feeds)
         except Exception as e:
             raise ModelError(f"Layout detection failed: {e}") from e
         counts = np.asarray(counts).reshape(-1)
@@ -325,16 +368,16 @@ class LayoutModel:
             )
         return np.split(np.asarray(boxes, dtype=np.float32), np.cumsum(counts)[:-1])
 
-    def detect(self, pages: Sequence[PreparedPage]) -> list[np.ndarray]:
+    def detect(self, pages: Sequence[PreparedPage], replica: int = 0) -> list[np.ndarray]:
         """The kept boxes of every page of the batch, in pixels of the page images."""
         if self.ordered:
             return [
                 filter_ordered_boxes(boxes, page.width, page.height, self.threshold, self.config.labels)
-                for boxes, page in zip(self.run(pages), pages)
+                for boxes, page in zip(self.run(pages, replica), pages)
             ]
         return [
             filter_boxes(boxes, page.width, page.height, self.threshold, self.config.image_class)
-            for boxes, page in zip(self.run(pages), pages)
+            for boxes, page in zip(self.run(pages, replica), pages)
         ]
 
     def regions(self, boxes: np.ndarray, page_number: int) -> list[dict[str, Any]]:
@@ -356,10 +399,15 @@ class LayoutModel:
         return regions
 
     def warm_up(self, batch_sizes: Sequence[int]) -> None:
-        """Run the model once per batch size, so that the first requests do not pay for what
-        ONNX Runtime and the GPU libraries set up the first time they see a shape."""
+        """Run every session once per batch size, so that the first requests do not pay for
+        what ONNX Runtime and the GPU libraries set up the first time they see a shape."""
         blank = PreparedPage(
             np.full((self.config.input_height, self.config.input_width, 3), 255, dtype=np.uint8), 612, 792
         )
-        for size in batch_sizes:
-            self.run([blank] * size)
+
+        def warm(replica: int) -> None:
+            for size in batch_sizes:
+                self.run([blank] * size, replica)
+
+        with ThreadPoolExecutor(self.replicas) as pool:
+            list(pool.map(warm, range(self.replicas)))
