@@ -1,9 +1,12 @@
 name: Docker
 
 # Builds the two images, checks each with a PDF and each of its models, and on main and on a
-# version tag publishes them: ghcr.io/grobidorg/grobid-layout (CPU, amd64 and arm64) and the
+# version tag publishes them on Docker Hub: grobid/grobid-layout (CPU, amd64 and arm64) and the
 # same with the tag suffix -gpu (NVIDIA GPUs, amd64). main gives the tags latest and
 # latest-gpu, a tag v1.2.3 gives 1.2.3, 1.2, 1.2.3-gpu and 1.2-gpu.
+#
+# Publishing needs the secrets DOCKERHUB_USERNAME_GROBID and DOCKERHUB_TOKEN_GROBID: a Docker
+# Hub account that can write to the repository, and an access token of it.
 
 on:
   push:
@@ -26,6 +29,8 @@ defaults:
 
 env:
   MODELS: PP-DocLayout-L PP-DocLayout-S PP-DocLayout-M PP-DocLayoutV3 PP-DocLayout_plus-L
+  # the Docker Hub repository the images are published in
+  IMAGE: grobid/grobid-layout
 
 jobs:
   build:
@@ -123,12 +128,12 @@ jobs:
   publish:
     name: publish ${{ matrix.variant }}
     needs: [build, test-arm64]
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    # not from a fork, which has no Docker Hub account to publish with
+    if: >-
+      github.event_name != 'pull_request' && github.event.repository.fork == false
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -140,6 +145,17 @@ jobs:
             platforms: linux/amd64
             suffix: "-gpu"
     steps:
+      - name: Docker Hub account
+        # said here, before the build, rather than by a refused push at the end of it
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME_GROBID }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN_GROBID }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::error::Publishing $IMAGE needs the secrets DOCKERHUB_USERNAME_GROBID and DOCKERHUB_TOKEN_GROBID"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - name: Make room for the GPU image
@@ -154,15 +170,14 @@ jobs:
 
       - uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.DOCKERHUB_USERNAME_GROBID }}
+          password: ${{ secrets.DOCKERHUB_TOKEN_GROBID }}
 
       - name: Tags and labels
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ env.IMAGE }}
           flavor: |
             latest=false
             suffix=${{ matrix.suffix }}

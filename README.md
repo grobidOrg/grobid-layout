@@ -21,7 +21,7 @@ upload -> admission (bounded FIFO) -> pdftoppm, 16 pages at a time -> decode + r
 With Docker, models included (see *Docker* for the GPU image):
 
 ```bash
-docker run --rm -p 8080:8080 ghcr.io/grobidorg/grobid-layout
+docker run --rm -p 8080:8080 grobid/grobid-layout
 curl -F file=@paper.pdf http://localhost:8080/process
 ```
 
@@ -282,16 +282,17 @@ Things to know:
 ## Docker
 
 ```bash
-docker run --rm -p 8080:8080 ghcr.io/grobidorg/grobid-layout                          # CPU
-docker run --rm -p 8080:8080 --gpus all ghcr.io/grobidorg/grobid-layout:latest-gpu    # NVIDIA GPUs
+docker run --rm -p 8080:8080 grobid/grobid-layout                          # CPU
+docker run --rm -p 8080:8080 --gpus all grobid/grobid-layout:latest-gpu    # NVIDIA GPUs
 ```
 
 | Image | For | Platforms |
 |---|---|---|
-| `ghcr.io/grobidorg/grobid-layout:latest` | CPU | amd64, arm64 (Apple Silicon included) |
-| `ghcr.io/grobidorg/grobid-layout:latest-gpu` | NVIDIA GPUs, and the CPU when there is none | amd64 |
+| `grobid/grobid-layout:latest` | CPU | amd64, arm64 (Apple Silicon included) |
+| `grobid/grobid-layout:latest-gpu` | NVIDIA GPUs, and the CPU when there is none | amd64 |
 
-`latest` follows `main`; a release `v1.2.3` gives `1.2.3` and `1.2.3-gpu`. The service is at
+The images are on [Docker Hub](https://hub.docker.com/r/grobid/grobid-layout). `latest`
+follows `main`; a release `v1.2.3` gives `1.2.3` and `1.2.3-gpu`. The service is at
 `http://localhost:8080/process`, and its settings are `GROBID_LAYOUT_*` variables
 (`-e GROBID_LAYOUT_MAX_BATCH_SIZE=16`), as on a machine of your own.
 
@@ -317,8 +318,8 @@ docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=
 23 MB and PP-DocLayout-S 5 MB), and `--build-arg MODELS=""` none, for an image that only runs
 with a directory mounted at `/model`.
 
-The images are built by `.github/workflows/docker.yml`, which before publishing starts each of
-them with each of its models and sends it a PDF: the CPU image on an amd64 and on an arm64
+The images are built by `.github/workflows/docker.yml`, which before publishing them on Docker
+Hub starts each of them with each of its models and sends it a PDF: the CPU image on an amd64 and on an arm64
 machine, the GPU image on the CPU, the machines of the continuous integration having no GPU.
 The same check for an image of yours: `deploy/docker/test_image.sh grobid-layout`.
 
