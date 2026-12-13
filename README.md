@@ -156,8 +156,14 @@ grobid-client-python:
 grobid_client --typed_area_server http://localhost:8080/process --input pdfs/ processFulltextDocument
 ```
 
-The client does not retry a layout server that answers anything but 200: this is why the
-service queues rather than sheds (see *Under load*).
+The client does not ask a layout server twice: a document whose layout request is answered
+with anything but 200 is not sent to GROBID, and is left for the next run (marker `_424.txt`).
+This is why the service queues rather than sheds (see *Under load*), and why a document sent
+while the model is still loading waits for it instead of getting a 503. The client gives the
+layout server the `timeout` of its configuration (180 seconds by default) to answer, queue
+included: with more documents at once (`--n`) than the service processes in that time, raise
+it. The answers are saved as `<name>.typed_areas.json`, which later runs can use without the
+server (`--typed_areas_dir`).
 
 Without a server, `grobid-layout predict paper.pdf -o out/` writes `out/paper.typed_areas.json`.
 

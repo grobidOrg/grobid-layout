@@ -92,7 +92,8 @@ def create_app(
 
     wait_for_model: load the model before the application takes its first request, for the
     platforms that send requests as soon as it is up (Modal). Otherwise the model loads in the
-    background: /health answers at once and /ready says when the service can be used."""
+    background: /health answers at once, /ready says when the service can be used, and a
+    document sent before that waits for the model."""
     settings = settings or (engine.settings if engine else Settings.from_env())
     _configure_logging(settings.log_level)
     engine = engine or LayoutEngine(settings)
@@ -167,7 +168,7 @@ def create_app(
     ):
         """The answer holds the areas under `elements`: `{page, x, y, width, height, type}`,
         pages from 1, coordinates in points from the upper-left corner of the page."""
-        _check_ready(app)
+        await _wait_until_ready(app)
         outcome = await _guard(request, _process_upload(app, file, merge_captions, filter, scores))
         if isinstance(outcome, HTTPException):
             raise outcome
@@ -183,7 +184,7 @@ def create_app(
     ):
         """One request for several documents, processed together. `results` holds the answers
         of /process for those that went through, `errors` the others."""
-        _check_ready(app)
+        await _wait_until_ready(app)
         if len(files) > settings.max_batch_files:
             raise HTTPException(
                 413, f"{len(files)} files, the service takes {settings.max_batch_files} at most"
@@ -249,6 +250,20 @@ def _check_ready(app: FastAPI) -> None:
         kind = "configuration" if isinstance(error, (ModelError, DeviceError, ValueError)) else "start"
         raise HTTPException(503, f"The service could not start ({kind}): {error}")
     raise HTTPException(503, "The model is not loaded yet", headers={"Retry-After": "5"})
+
+
+async def _wait_until_ready(app: FastAPI) -> None:
+    """For a document that arrives while the model loads: wait for the model, as a document
+    waits for its turn. A 503 would be the end of it for clients such as the GROBID client,
+    which do not ask a layout server twice. A service that could not start answers 503."""
+    startup = app.state.startup
+    if not app.state.engine.started and startup is not None and not startup.done():
+        try:
+            # shielded: a request that goes away does not stop the service from starting
+            await asyncio.wait_for(asyncio.shield(startup), app.state.settings.queue_timeout_s)
+        except Exception:  # a start that failed or is too long is told below
+            pass
+    _check_ready(app)
 
 
 async def _guard(request: Request, work) -> Any:

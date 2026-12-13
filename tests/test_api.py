@@ -1,5 +1,6 @@
 """The HTTP service, with a model that needs no weights."""
 
+import asyncio
 import time
 
 import pytest
@@ -142,6 +143,23 @@ def test_metrics(client, tmp_path):
     text = client.get("/metrics").text
     assert "grobid_layout_pages_total" in text
     assert 'grobid_layout_documents_total{outcome="ok"}' in text
+
+
+def test_a_document_sent_while_the_model_loads_waits_for_it(settings, tmp_path):
+    class SlowStart(LayoutEngine):
+        async def start(self):
+            await asyncio.sleep(0.5)
+            await super().start()
+
+    pdf = make_pdf(tmp_path / "paper.pdf", [400, 500])
+    app = create_app(engine=SlowStart(settings, model=FakeModel()))
+    with TestClient(app) as client:
+        # not ready, as a load balancer or a health check must be told
+        assert client.get("/ready").status_code == 503
+        response = client.post("/process", files=upload(pdf))
+        assert response.status_code == 200, response.text
+        assert response.json()["num_pages"] == 2
+        assert client.get("/ready").status_code == 200
 
 
 def test_not_ready_before_the_model_is_loaded(settings):
