@@ -5,7 +5,7 @@ of its figures, tables and paratext out, as the *typed areas* GROBID takes.
 
 It runs [PP-DocLayout-L](https://huggingface.co/PaddlePaddle/PP-DocLayout-L), or another of
 the PP-DocLayout models, with ONNX Runtime, on a CPU, one or several NVIDIA GPUs or a Mac, as a
-standalone server or on [Modal](https://modal.com), and
+standalone server, as a Docker image or on [Modal](https://modal.com), and
 is built to stay up under more load than it can process: pages of all the documents in flight
 share the inferences, everything that queues is bounded, and a document waits for its turn
 rather than being refused.
@@ -18,9 +18,17 @@ upload -> admission (bounded FIFO) -> pdftoppm, 16 pages at a time -> decode + r
 
 ## Quick start
 
-Requirements: Python 3.11 or later, and [poppler](https://poppler.freedesktop.org/)
-(`pdftoppm`, `pdfinfo`): `apt install poppler-utils fonts-urw-base35 poppler-data` or
-`brew install poppler`. The fonts matter: a page that does not embed its fonts is drawn with
+With Docker, models included (see *Docker* for the GPU image):
+
+```bash
+docker run --rm -p 8080:8080 grobid/grobid-layout
+curl -F file=@paper.pdf http://localhost:8080/process
+```
+
+From the sources, the requirements are Python 3.11 or later and
+[poppler](https://poppler.freedesktop.org/) (`pdftoppm`, `pdfinfo`):
+`apt install poppler-utils fonts-urw-base35 poppler-data` or `brew install poppler`. The fonts
+matter: a page that does not embed its fonts is drawn with
 those of the machine, and other fonts move some boxes.
 
 ```bash
@@ -148,8 +156,14 @@ grobid-client-python:
 grobid_client --typed_area_server http://localhost:8080/process --input pdfs/ processFulltextDocument
 ```
 
-The client does not retry a layout server that answers anything but 200: this is why the
-service queues rather than sheds (see *Under load*).
+The client does not ask a layout server twice: a document whose layout request is answered
+with anything but 200 is not sent to GROBID, and is left for the next run (marker `_424.txt`).
+This is why the service queues rather than sheds (see *Under load*), and why a document sent
+while the model is still loading waits for it instead of getting a 503. The client gives the
+layout server the `timeout` of its configuration (180 seconds by default) to answer, queue
+included: with more documents at once (`--n`) than the service processes in that time, raise
+it. The answers are saved as `<name>.typed_areas.json`, which later runs can use without the
+server (`--typed_areas_dir`).
 
 Without a server, `grobid-layout predict paper.pdf -o out/` writes `out/paper.typed_areas.json`.
 
@@ -268,20 +282,46 @@ Things to know:
 ## Docker
 
 ```bash
-docker build -f deploy/docker/Dockerfile -t grobid-layout .
-docker run --rm -p 8080:8080 -v ~/.cache/grobid-layout/models:/model:ro grobid-layout
-
-docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=gpu .
-docker run --rm -p 8080:8080 --gpus all -v ...:/model:ro grobid-layout:gpu
+docker run --rm -p 8080:8080 grobid/grobid-layout                          # CPU
+docker run --rm -p 8080:8080 --gpus all grobid/grobid-layout:latest-gpu    # NVIDIA GPUs
 ```
 
-The model is mounted at `/model`; with `--build-arg MODEL_REPO=ORG/NAME`, it is downloaded
-from the Hugging Face Hub into the image instead. `deploy/docker/compose.yaml` has both services.
-The GPU service uses every GPU the container is given: `--gpus all`, or `--gpus '"device=0,1"'`
-for some of them.
+| Image | For | Platforms |
+|---|---|---|
+| `grobid/grobid-layout:latest` | CPU | amd64, arm64 (Apple Silicon included) |
+| `grobid/grobid-layout:latest-gpu` | NVIDIA GPUs, and the CPU when there is none | amd64 |
 
-**Not tested**: there was no Docker on the machine this was developed on. The image installs
-the same packages, in the same way, as the Modal image, which is built and run.
+The images are on [Docker Hub](https://hub.docker.com/r/grobid/grobid-layout). `latest`
+follows `main`; a release `v1.2.3` gives `1.2.3` and `1.2.3-gpu`. The service is at
+`http://localhost:8080/process`, and its settings are `GROBID_LAYOUT_*` variables
+(`-e GROBID_LAYOUT_MAX_BATCH_SIZE=16`), as on a machine of your own.
+
+- **The models are in the image**: the five of *The models*, exported from the Paddle models
+  when the image is built, the same way as `grobid-layout export --model all`. A container runs
+  PP-DocLayout-L unless told otherwise: `-e GROBID_LAYOUT_MODEL=PP-DocLayoutV3`. One container
+  runs one model; for two models, run two containers. A directory of models mounted at `/model`
+  replaces those of the image.
+- **GPUs**: the GPU image carries the CUDA and cuDNN libraries, so the machine needs only the
+  NVIDIA driver and the NVIDIA Container Toolkit. It uses every GPU the container is given:
+  `--gpus all`, or `--gpus '"device=0,1"'` for some of them.
+- **Compose**: `deploy/docker/compose.yaml` has both services.
+
+To build the images from this repository:
+
+```bash
+docker build -f deploy/docker/Dockerfile -t grobid-layout .
+docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=gpu .
+```
+
+`--build-arg MODELS="PP-DocLayout-L PP-DocLayoutV3"` puts only these two models in the image
+(PP-DocLayout-L, PP-DocLayoutV3 and PP-DocLayout_plus-L are about 130 MB each, PP-DocLayout-M
+23 MB and PP-DocLayout-S 5 MB), and `--build-arg MODELS=""` none, for an image that only runs
+with a directory mounted at `/model`.
+
+The images are built by `.github/workflows/docker.yml`, which before publishing them on Docker
+Hub starts each of them with each of its models and sends it a PDF: the CPU image on an amd64 and on an arm64
+machine, the GPU image on the CPU, the machines of the continuous integration having no GPU.
+The same check for an image of yours: `deploy/docker/test_image.sh grobid-layout`.
 
 ## Measurements
 

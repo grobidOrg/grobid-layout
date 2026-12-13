@@ -1,0 +1,202 @@
+name: Docker
+
+# Builds the two images, checks each with a PDF and each of its models, and on main and on a
+# version tag publishes them on Docker Hub: grobid/grobid-layout (CPU, amd64 and arm64) and the
+# same with the tag suffix -gpu (NVIDIA GPUs, amd64). main gives the tags latest and
+# latest-gpu, a tag v1.2.3 gives 1.2.3, 1.2, 1.2.3-gpu and 1.2-gpu.
+#
+# Publishing needs the secrets DOCKERHUB_USERNAME_GROBID and DOCKERHUB_TOKEN_GROBID: a Docker
+# Hub account that can write to the repository, and an access token of it.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # with pipefail: a command whose output goes through a pipe fails its step when it fails
+    shell: bash
+
+env:
+  MODELS: PP-DocLayout-L PP-DocLayout-S PP-DocLayout-M PP-DocLayoutV3 PP-DocLayout_plus-L
+  # the Docker Hub repository the images are published in
+  IMAGE: grobid/grobid-layout
+
+jobs:
+  build:
+    name: build ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [cpu, gpu]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make room for the GPU image
+        if: matrix.variant == 'gpu'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.variant == 'cpu'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build for amd64
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          build-args: EXTRA=${{ matrix.variant }}
+          platforms: linux/amd64
+          load: true
+          tags: grobid-layout:test
+          cache-from: |
+            type=gha,scope=${{ matrix.variant }}-amd64
+            type=gha,scope=cpu-amd64
+          cache-to: type=gha,scope=${{ matrix.variant }}-amd64,mode=max
+
+      - name: What the image holds
+        run: |
+          docker image ls grobid-layout
+          docker run --rm --entrypoint sh grobid-layout:test -c 'du -sh /model/* /opt/venv'
+          docker run --rm grobid-layout:test info | tee info.json
+          provider=${{ matrix.variant == 'gpu' && 'CUDAExecutionProvider' || 'CPUExecutionProvider' }}
+          grep -q "$provider" info.json || { echo "::error::no $provider in the ${{ matrix.variant }} image"; exit 1; }
+
+      # the runners have no GPU: the GPU image is checked on the CPU, which it falls back to
+      - name: Test on amd64
+        run: deploy/docker/test_image.sh grobid-layout:test $MODELS
+
+      # built here, emulated, with the models of the amd64 image; tested on an arm64 machine
+      - name: Build for arm64
+        if: matrix.variant == 'cpu'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          build-args: EXTRA=${{ matrix.variant }}
+          platforms: linux/arm64
+          tags: grobid-layout:test-arm64
+          outputs: type=docker,dest=${{ runner.temp }}/grobid-layout-arm64.tar
+          cache-from: |
+            type=gha,scope=${{ matrix.variant }}-arm64
+            type=gha,scope=cpu-amd64
+          cache-to: type=gha,scope=${{ matrix.variant }}-arm64,mode=max
+      - uses: actions/upload-artifact@v4
+        if: matrix.variant == 'cpu'
+        with:
+          name: image-arm64
+          path: ${{ runner.temp }}/grobid-layout-arm64.tar
+          compression-level: 1
+          retention-days: 1
+          if-no-files-found: error
+
+  test-arm64:
+    name: test cpu on arm64
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-arm64
+          path: ${{ runner.temp }}
+      - name: Test on arm64
+        run: |
+          docker load -i "${{ runner.temp }}/grobid-layout-arm64.tar"
+          docker run --rm grobid-layout:test-arm64 info
+          deploy/docker/test_image.sh grobid-layout:test-arm64 $MODELS
+
+  # the layers are those built and tested above, taken from the cache: this assembles the
+  # images and pushes them
+  publish:
+    name: publish ${{ matrix.variant }}
+    needs: [build, test-arm64]
+    # not from a fork, which has no Docker Hub account to publish with
+    if: >-
+      github.event_name != 'pull_request' && github.event.repository.fork == false
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: cpu
+            platforms: linux/amd64,linux/arm64
+            suffix: ""
+          - variant: gpu
+            platforms: linux/amd64
+            suffix: "-gpu"
+    steps:
+      - name: Docker Hub account
+        # said here, before the build, rather than by a refused push at the end of it
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME_GROBID }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN_GROBID }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::error::Publishing $IMAGE needs the secrets DOCKERHUB_USERNAME_GROBID and DOCKERHUB_TOKEN_GROBID"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Make room for the GPU image
+        if: matrix.variant == 'gpu'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.variant == 'cpu'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME_GROBID }}
+          password: ${{ secrets.DOCKERHUB_TOKEN_GROBID }}
+
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+            suffix=${{ matrix.suffix }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          build-args: EXTRA=${{ matrix.variant }}
+          platforms: ${{ matrix.platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: |
+            type=gha,scope=${{ matrix.variant }}-amd64
+            type=gha,scope=${{ matrix.variant }}-arm64
+            type=gha,scope=cpu-amd64

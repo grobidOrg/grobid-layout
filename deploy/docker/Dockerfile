@@ -1,19 +1,57 @@
 # syntax=docker/dockerfile:1
-# The layout service, for a CPU (amd64, arm64) or an NVIDIA GPU (amd64, arm64):
+# The layout service, for a CPU (amd64, arm64) or an NVIDIA GPU (amd64):
 #
 #   docker build -f deploy/docker/Dockerfile -t grobid-layout .
 #   docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=gpu .
 #
-#   docker run --rm -p 8080:8080 -v /path/to/model:/model:ro grobid-layout
-#   docker run --rm -p 8080:8080 -v /path/to/model:/model:ro --gpus all grobid-layout:gpu
+#   docker run --rm -p 8080:8080 grobid-layout
+#   docker run --rm -p 8080:8080 --gpus all grobid-layout:gpu
+#
+# The image holds the five models (see "The models" in the README): the build gets them as
+# `grobid-layout export --model all` does, exporting the Paddle models to ONNX. A container
+# runs PP-DocLayout-L, or the one GROBID_LAYOUT_MODEL names:
+#
+#   docker run --rm -p 8080:8080 -e GROBID_LAYOUT_MODEL=PP-DocLayoutV3 grobid-layout
+#
+# For a smaller image, with fewer models (PP-DocLayout-L, PP-DocLayoutV3 and
+# PP-DocLayout_plus-L are about 130 MB each, PP-DocLayout-M 23 MB and PP-DocLayout-S 5 MB):
+#
+#   --build-arg MODELS="PP-DocLayout-L PP-DocLayoutV3"  these ones
+#   --build-arg MODELS=""                               none: the models are a directory
+#                                                       mounted at /model
+#
+# A directory mounted at /model, with the two files of a model or one subdirectory per model,
+# replaces the models of the image.
 #
 # The GPU image carries the CUDA and cuDNN libraries as Python wheels: the host only needs the
 # NVIDIA driver and the NVIDIA Container Toolkit. ONNX Runtime 1.27 and later is built for
 # CUDA 13, which needs a recent driver (see the README).
-#
-# The models (see "The models" in the README) are a directory mounted at /model: the two files
-# of a model, or one subdirectory per model. To have it in the image instead, build with the Hugging Face repository
-# of an export: --build-arg MODEL_REPO=ORG/NAME [--build-arg MODEL_REVISION=REV].
+
+# -- the models: exported on the machine that builds, whatever the platform of the image (an
+# ONNX file is the same for all), with packages that do not go into the image
+FROM --platform=$BUILDPLATFORM python:3.12-slim-bookworm AS models
+
+ARG MODELS="all"
+WORKDIR /export
+COPY export-requirements.txt grobid_layout/export.py ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    mkdir -p /models \
+    && if [ -n "${MODELS}" ]; then \
+         apt-get update \
+         && apt-get install -y --no-install-recommends libgomp1 \
+         && rm -rf /var/lib/apt/lists/* \
+         && pip install --root-user-action=ignore -r export-requirements.txt \
+         && for model in $(echo "${MODELS}" | tr ',' ' '); do \
+              if [ "${model}" = all ]; then \
+                python export.py --model all --output /models || exit 1; \
+              else \
+                python export.py --model "${model}" --output "/models/${model}" || exit 1; \
+              fi; \
+            done \
+         && find /models -type f -exec chmod 644 {} + ; \
+       fi
+
+# -- the service
 FROM python:3.12-slim-bookworm
 
 COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /usr/local/bin/uv
@@ -41,18 +79,12 @@ COPY grobid_layout grobid_layout
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --extra ${EXTRA}
 
-# the model, when a repository is given: otherwise /model is where one is mounted
-ARG MODEL_REPO=""
-ARG MODEL_REVISION=""
-RUN mkdir -p /model /opt/grobid-layout/cache \
-    && if [ -n "${MODEL_REPO}" ]; then \
-         GROBID_LAYOUT_MODEL_REPO="${MODEL_REPO}" GROBID_LAYOUT_MODEL_REVISION="${MODEL_REVISION}" \
-           grobid-layout fetch-model > /opt/grobid-layout/model-dir \
-         && cp -L "$(cat /opt/grobid-layout/model-dir)"/inference.onnx "$(cat /opt/grobid-layout/model-dir)"/inference.yml /model/ \
-         && rm -rf /opt/grobid-layout/hf /opt/grobid-layout/model-dir; \
-       fi
+# one subdirectory per model of the build; a directory mounted here replaces them
+COPY --from=models /models /model
 
-RUN useradd --create-home --uid 10001 layout && chown -R layout /opt/grobid-layout
+RUN mkdir -p /opt/grobid-layout/cache /opt/grobid-layout/hf \
+    && useradd --create-home --uid 10001 layout \
+    && chown -R layout /opt/grobid-layout
 USER layout
 
 ENV GROBID_LAYOUT_MODEL_DIR=/model \
