@@ -1,10 +1,11 @@
 """Checks a running layout service end to end, with nothing but the Python standard library:
 
-    python deploy/docker/smoke_test.py --url http://localhost:8080
+    python deploy/docker/smoke_test.py --url http://localhost:8080 [--model PP-DocLayoutV3]
 
 It waits for the model to be loaded (/ready), sends a PDF made on the spot, of two pages, the
 first with a dark block and the second blank, and checks that the service finds the block where
-it is. This is what the continuous integration runs against the Docker images.
+it is, with the model named if one is. This is what the continuous integration runs against
+the Docker images, for each of their models.
 """
 
 from __future__ import annotations
@@ -102,12 +103,15 @@ def covers_the_block(element: dict) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--url", default="http://localhost:8080", help="base URL of the service")
+    parser.add_argument("--model", default="", help="the model the service is expected to run")
     parser.add_argument("--timeout", type=float, default=300, help="seconds given to each step")
     args = parser.parse_args()
     url = args.url.rstrip("/")
 
     ready = wait_until_ready(url, args.timeout)
     print(f"ready: {ready.get('model')} on {', '.join(ready.get('devices') or [])}", flush=True)
+    if args.model and ready.get("model") != args.model:
+        raise SystemExit(f"The service runs {ready.get('model')}, not {args.model}")
 
     pdf = make_pdf()
     begin = time.monotonic()

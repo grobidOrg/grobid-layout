@@ -18,7 +18,7 @@ upload -> admission (bounded FIFO) -> pdftoppm, 16 pages at a time -> decode + r
 
 ## Quick start
 
-With Docker, model included (see *Docker* for the GPU image):
+With Docker, models included (see *Docker* for the GPU image):
 
 ```bash
 docker run --rm -p 8080:8080 ghcr.io/grobidorg/grobid-layout
@@ -289,10 +289,11 @@ docker run --rm -p 8080:8080 --gpus all ghcr.io/grobidorg/grobid-layout:latest-g
 `http://localhost:8080/process`, and its settings are `GROBID_LAYOUT_*` variables
 (`-e GROBID_LAYOUT_MAX_BATCH_SIZE=16`), as on a machine of your own.
 
-- **The model is in the image**: PP-DocLayout-L, exported from the Paddle model when the image
-  is built, the same way as `grobid-layout export`. For another model, mount a directory of
-  models at `/model` (see *The models*) and name the one to run:
-  `-v ~/.cache/grobid-layout/models:/model:ro -e GROBID_LAYOUT_MODEL=PP-DocLayoutV3`.
+- **The models are in the image**: the five of *The models*, exported from the Paddle models
+  when the image is built, the same way as `grobid-layout export --model all`. A container runs
+  PP-DocLayout-L unless told otherwise: `-e GROBID_LAYOUT_MODEL=PP-DocLayoutV3`. One container
+  runs one model; for two models, run two containers. A directory of models mounted at `/model`
+  replaces those of the image.
 - **GPUs**: the GPU image carries the CUDA and cuDNN libraries, so the machine needs only the
   NVIDIA driver and the NVIDIA Container Toolkit. It uses every GPU the container is given:
   `--gpus all`, or `--gpus '"device=0,1"'` for some of them.
@@ -305,13 +306,15 @@ docker build -f deploy/docker/Dockerfile -t grobid-layout .
 docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=gpu .
 ```
 
-`--build-arg MODELS=all` puts the five models in the image, `--build-arg MODELS="PP-DocLayout-L
-PP-DocLayoutV3"` these two, and `--build-arg MODELS=""` none, for an image that only runs with
-a directory mounted at `/model`.
+`--build-arg MODELS="PP-DocLayout-L PP-DocLayoutV3"` puts only these two models in the image
+(PP-DocLayout-L, PP-DocLayoutV3 and PP-DocLayout_plus-L are about 130 MB each, PP-DocLayout-M
+23 MB and PP-DocLayout-S 5 MB), and `--build-arg MODELS=""` none, for an image that only runs
+with a directory mounted at `/model`.
 
-The images are built by `.github/workflows/docker.yml`, which starts each of them and sends it a
-PDF (`deploy/docker/smoke_test.py`) before publishing: the CPU image on amd64 and, emulated, on
-arm64, and the GPU image on the CPU, the machines of the continuous integration having no GPU.
+The images are built by `.github/workflows/docker.yml`, which before publishing starts each of
+them with each of its models and sends it a PDF: the CPU image on an amd64 and on an arm64
+machine, the GPU image on the CPU, the machines of the continuous integration having no GPU.
+The same check for an image of yours: `deploy/docker/test_image.sh grobid-layout`.
 
 ## Measurements
 

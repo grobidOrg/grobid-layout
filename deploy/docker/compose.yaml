@@ -4,9 +4,8 @@
 #   docker compose -f deploy/docker/compose.yaml up layout-gpu          # NVIDIA GPUs
 #
 # This runs the published images; with --build, the images are built from this repository
-# instead. Both hold PP-DocLayout-L. For another model (see "The models" in the README), mount
-# the directory of the models of this machine at /model and name the model, as in the lines
-# commented out below.
+# instead. Both hold the five models (see "The models" in the README) and run PP-DocLayout-L
+# unless GROBID_LAYOUT_MODEL names another, as in the lines commented out below.
 # Settings of the service are GROBID_LAYOUT_* variables (see the README): the ones below are
 # examples of what a deployment may want to change.
 
@@ -18,8 +17,6 @@ services:
     image: ghcr.io/grobidorg/grobid-layout:latest
     ports:
       - "8080:8080"
-    # volumes:
-    #   - ~/.cache/grobid-layout/models:/model:ro
     environment:
       GROBID_LAYOUT_DEVICE: cpu
       # GROBID_LAYOUT_MODEL: PP-DocLayoutV3
@@ -38,8 +35,6 @@ services:
     image: ghcr.io/grobidorg/grobid-layout:latest-gpu
     ports:
       - "8080:8080"
-    # volumes:
-    #   - ~/.cache/grobid-layout/models:/model:ro
     environment:
       GROBID_LAYOUT_DEVICE: cuda
       # GROBID_LAYOUT_MODEL: PP-DocLayoutV3

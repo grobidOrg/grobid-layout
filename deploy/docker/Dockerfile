@@ -7,16 +7,21 @@
 #   docker run --rm -p 8080:8080 grobid-layout
 #   docker run --rm -p 8080:8080 --gpus all grobid-layout:gpu
 #
-# The image holds the model it runs, PP-DocLayout-L: the build makes its ONNX export from the
-# Paddle model, as `grobid-layout export` does (see "The models" in the README). Other models:
+# The image holds the five models (see "The models" in the README): the build gets them as
+# `grobid-layout export --model all` does, exporting the Paddle models to ONNX. A container
+# runs PP-DocLayout-L, or the one GROBID_LAYOUT_MODEL names:
 #
-#   --build-arg MODELS=all                              the five models
+#   docker run --rm -p 8080:8080 -e GROBID_LAYOUT_MODEL=PP-DocLayoutV3 grobid-layout
+#
+# For a smaller image, with fewer models (PP-DocLayout-L, PP-DocLayoutV3 and
+# PP-DocLayout_plus-L are about 130 MB each, PP-DocLayout-M 23 MB and PP-DocLayout-S 5 MB):
+#
 #   --build-arg MODELS="PP-DocLayout-L PP-DocLayoutV3"  these ones
-#   --build-arg MODELS=""                               none: the image is smaller, and
-#                                                       the models are a directory mounted at /model
+#   --build-arg MODELS=""                               none: the models are a directory
+#                                                       mounted at /model
 #
-# and GROBID_LAYOUT_MODEL names the one a container runs. A directory mounted at /model, with
-# the two files of a model or one subdirectory per model, replaces those of the image.
+# A directory mounted at /model, with the two files of a model or one subdirectory per model,
+# replaces the models of the image.
 #
 # The GPU image carries the CUDA and cuDNN libraries as Python wheels: the host only needs the
 # NVIDIA driver and the NVIDIA Container Toolkit. ONNX Runtime 1.27 and later is built for
@@ -26,7 +31,7 @@
 # ONNX file is the same for all), with packages that do not go into the image
 FROM --platform=$BUILDPLATFORM python:3.12-slim-bookworm AS models
 
-ARG MODELS="PP-DocLayout-L"
+ARG MODELS="all"
 WORKDIR /export
 COPY export-requirements.txt grobid_layout/export.py ./
 RUN --mount=type=cache,target=/root/.cache/pip \
