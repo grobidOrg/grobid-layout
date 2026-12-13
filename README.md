@@ -5,7 +5,7 @@ of its figures, tables and paratext out, as the *typed areas* GROBID takes.
 
 It runs [PP-DocLayout-L](https://huggingface.co/PaddlePaddle/PP-DocLayout-L), or another of
 the PP-DocLayout models, with ONNX Runtime, on a CPU, one or several NVIDIA GPUs or a Mac, as a
-standalone server or on [Modal](https://modal.com), and
+standalone server, as a Docker image or on [Modal](https://modal.com), and
 is built to stay up under more load than it can process: pages of all the documents in flight
 share the inferences, everything that queues is bounded, and a document waits for its turn
 rather than being refused.
@@ -18,9 +18,17 @@ upload -> admission (bounded FIFO) -> pdftoppm, 16 pages at a time -> decode + r
 
 ## Quick start
 
-Requirements: Python 3.11 or later, and [poppler](https://poppler.freedesktop.org/)
-(`pdftoppm`, `pdfinfo`): `apt install poppler-utils fonts-urw-base35 poppler-data` or
-`brew install poppler`. The fonts matter: a page that does not embed its fonts is drawn with
+With Docker, model included (see *Docker* for the GPU image):
+
+```bash
+docker run --rm -p 8080:8080 ghcr.io/grobidorg/grobid-layout
+curl -F file=@paper.pdf http://localhost:8080/process
+```
+
+From the sources, the requirements are Python 3.11 or later and
+[poppler](https://poppler.freedesktop.org/) (`pdftoppm`, `pdfinfo`):
+`apt install poppler-utils fonts-urw-base35 poppler-data` or `brew install poppler`. The fonts
+matter: a page that does not embed its fonts is drawn with
 those of the machine, and other fonts move some boxes.
 
 ```bash
@@ -268,20 +276,42 @@ Things to know:
 ## Docker
 
 ```bash
-docker build -f deploy/docker/Dockerfile -t grobid-layout .
-docker run --rm -p 8080:8080 -v ~/.cache/grobid-layout/models:/model:ro grobid-layout
-
-docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=gpu .
-docker run --rm -p 8080:8080 --gpus all -v ...:/model:ro grobid-layout:gpu
+docker run --rm -p 8080:8080 ghcr.io/grobidorg/grobid-layout                          # CPU
+docker run --rm -p 8080:8080 --gpus all ghcr.io/grobidorg/grobid-layout:latest-gpu    # NVIDIA GPUs
 ```
 
-The model is mounted at `/model`; with `--build-arg MODEL_REPO=ORG/NAME`, it is downloaded
-from the Hugging Face Hub into the image instead. `deploy/docker/compose.yaml` has both services.
-The GPU service uses every GPU the container is given: `--gpus all`, or `--gpus '"device=0,1"'`
-for some of them.
+| Image | For | Platforms |
+|---|---|---|
+| `ghcr.io/grobidorg/grobid-layout:latest` | CPU | amd64, arm64 (Apple Silicon included) |
+| `ghcr.io/grobidorg/grobid-layout:latest-gpu` | NVIDIA GPUs, and the CPU when there is none | amd64 |
 
-**Not tested**: there was no Docker on the machine this was developed on. The image installs
-the same packages, in the same way, as the Modal image, which is built and run.
+`latest` follows `main`; a release `v1.2.3` gives `1.2.3` and `1.2.3-gpu`. The service is at
+`http://localhost:8080/process`, and its settings are `GROBID_LAYOUT_*` variables
+(`-e GROBID_LAYOUT_MAX_BATCH_SIZE=16`), as on a machine of your own.
+
+- **The model is in the image**: PP-DocLayout-L, exported from the Paddle model when the image
+  is built, the same way as `grobid-layout export`. For another model, mount a directory of
+  models at `/model` (see *The models*) and name the one to run:
+  `-v ~/.cache/grobid-layout/models:/model:ro -e GROBID_LAYOUT_MODEL=PP-DocLayoutV3`.
+- **GPUs**: the GPU image carries the CUDA and cuDNN libraries, so the machine needs only the
+  NVIDIA driver and the NVIDIA Container Toolkit. It uses every GPU the container is given:
+  `--gpus all`, or `--gpus '"device=0,1"'` for some of them.
+- **Compose**: `deploy/docker/compose.yaml` has both services.
+
+To build the images from this repository:
+
+```bash
+docker build -f deploy/docker/Dockerfile -t grobid-layout .
+docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=gpu .
+```
+
+`--build-arg MODELS=all` puts the five models in the image, `--build-arg MODELS="PP-DocLayout-L
+PP-DocLayoutV3"` these two, and `--build-arg MODELS=""` none, for an image that only runs with
+a directory mounted at `/model`.
+
+The images are built by `.github/workflows/docker.yml`, which starts each of them and sends it a
+PDF (`deploy/docker/smoke_test.py`) before publishing: the CPU image on amd64 and, emulated, on
+arm64, and the GPU image on the CPU, the machines of the continuous integration having no GPU.
 
 ## Measurements
 

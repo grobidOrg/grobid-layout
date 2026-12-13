@@ -1,26 +1,28 @@
 # The layout service with Docker Compose, from the root of the repository:
 #
-#   docker compose -f deploy/docker/compose.yaml up --build layout          # CPU
-#   docker compose -f deploy/docker/compose.yaml up --build layout-gpu      # NVIDIA GPU
+#   docker compose -f deploy/docker/compose.yaml up layout              # CPU
+#   docker compose -f deploy/docker/compose.yaml up layout-gpu          # NVIDIA GPUs
 #
-# The models are in the directory MODEL_DIR on this machine (see "The models" in the README);
-# by default the one `grobid-layout export` writes to. GROBID_LAYOUT_MODEL names the one to use.
+# This runs the published images; with --build, the images are built from this repository
+# instead. Both hold PP-DocLayout-L. For another model (see "The models" in the README), mount
+# the directory of the models of this machine at /model and name the model, as in the lines
+# commented out below.
 # Settings of the service are GROBID_LAYOUT_* variables (see the README): the ones below are
 # examples of what a deployment may want to change.
-x-model: &model
-  - ${MODEL_DIR:-~/.cache/grobid-layout/models}:/model:ro
 
 services:
   layout:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
-    image: grobid-layout:latest
+    image: ghcr.io/grobidorg/grobid-layout:latest
     ports:
       - "8080:8080"
-    volumes: *model
+    # volumes:
+    #   - ~/.cache/grobid-layout/models:/model:ro
     environment:
       GROBID_LAYOUT_DEVICE: cpu
+      # GROBID_LAYOUT_MODEL: PP-DocLayoutV3
       # documents waiting for their turn before the service answers 503
       GROBID_LAYOUT_MAX_QUEUED_DOCS: "1000"
     # the service sizes itself from the CPUs it is given
@@ -33,12 +35,14 @@ services:
       dockerfile: deploy/docker/Dockerfile
       args:
         EXTRA: gpu
-    image: grobid-layout:gpu
+    image: ghcr.io/grobidorg/grobid-layout:latest-gpu
     ports:
       - "8080:8080"
-    volumes: *model
+    # volumes:
+    #   - ~/.cache/grobid-layout/models:/model:ro
     environment:
       GROBID_LAYOUT_DEVICE: cuda
+      # GROBID_LAYOUT_MODEL: PP-DocLayoutV3
     deploy:
       resources:
         reservations:
