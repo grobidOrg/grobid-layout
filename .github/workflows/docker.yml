@@ -1,11 +1,11 @@
 name: Docker
 
 # Builds the two images, checks each with a PDF and each of its models, and on main and on a
-# version tag publishes them on Docker Hub: grobid/grobid-layout (CPU, amd64 and arm64) and the
+# version tag publishes them on Docker Hub: lfoppiano/grobid-layout (CPU, amd64 and arm64) and the
 # same with the tag suffix -gpu (NVIDIA GPUs, amd64). main gives the tags latest and
 # latest-gpu, a tag v1.2.3 gives 1.2.3, 1.2, 1.2.3-gpu and 1.2-gpu.
 #
-# Publishing needs the secrets DOCKERHUB_USERNAME_GROBID and DOCKERHUB_TOKEN_GROBID: a Docker
+# Publishing needs the secrets DOCKERHUB_USERNAME_LFOPPIANO and DOCKERHUB_TOKEN_LFOPPIANO: a Docker
 # Hub account that can write to the repository, and an access token of it.
 
 on:
@@ -30,7 +30,7 @@ defaults:
 env:
   MODELS: PP-DocLayout-L PP-DocLayout-S PP-DocLayout-M PP-DocLayoutV3 PP-DocLayout_plus-L
   # the Docker Hub repository the images are published in
-  IMAGE: grobid/grobid-layout
+  IMAGE: lfoppiano/grobid-layout
 
 jobs:
   build:
@@ -148,11 +148,11 @@ jobs:
       - name: Docker Hub account
         # said here, before the build, rather than by a refused push at the end of it
         env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME_GROBID }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN_GROBID }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME_LFOPPIANO }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN_LFOPPIANO }}
         run: |
           if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
-            echo "::error::Publishing $IMAGE needs the secrets DOCKERHUB_USERNAME_GROBID and DOCKERHUB_TOKEN_GROBID"
+            echo "::error::Publishing $IMAGE needs the secrets DOCKERHUB_USERNAME_LFOPPIANO and DOCKERHUB_TOKEN_LFOPPIANO"
             exit 1
           fi
 
@@ -170,8 +170,8 @@ jobs:
 
       - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME_GROBID }}
-          password: ${{ secrets.DOCKERHUB_TOKEN_GROBID }}
+          username: ${{ secrets.DOCKERHUB_USERNAME_LFOPPIANO }}
+          password: ${{ secrets.DOCKERHUB_TOKEN_LFOPPIANO }}
 
       - name: Tags and labels
         id: meta
