@@ -102,6 +102,19 @@ class Document:
             elements = grouping.filter_and_aggregate(elements, grouping.FILTERS[filter_mode])
         return elements
 
+    def raw_regions(self) -> list[dict[str, Any]]:
+        """The detector regions as they come, with the labels of the model, the scores, and
+        coordinates that are not cut to whole points: what typed_areas() is made from."""
+        return [
+            {
+                "page": region["page"],
+                **{key: round(region[key], 2) for key in ("x", "y", "width", "height")},
+                "type": region["type"],
+                "score": round(region["score"], 4),
+            }
+            for region in self.regions
+        ]
+
 
 class _PageJob:
     __slots__ = ("page", "future", "queued_at")

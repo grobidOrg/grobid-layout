@@ -165,11 +165,18 @@ def create_app(
             ),
         ),
         scores: bool = Query(False, description="With merge_captions=false, add the detection scores."),
+        raw: bool = Query(
+            False,
+            description=(
+                "Add the regions of the detector to the answer, under `regions`, whatever "
+                "`elements` holds: the labels of the model, the scores, coordinates to 0.01 point."
+            ),
+        ),
     ):
         """The answer holds the areas under `elements`: `{page, x, y, width, height, type}`,
         pages from 1, coordinates in points from the upper-left corner of the page."""
         await _wait_until_ready(app)
-        outcome = await _guard(request, _process_upload(app, file, merge_captions, filter, scores))
+        outcome = await _guard(request, _process_upload(app, file, merge_captions, filter, scores, raw))
         if isinstance(outcome, HTTPException):
             raise outcome
         return outcome
@@ -181,6 +188,7 @@ def create_app(
         merge_captions: bool = Query(True),
         filter: FilterMode | None = Query(None),
         scores: bool = Query(False),
+        raw: bool = Query(False),
     ):
         """One request for several documents, processed together. `results` holds the answers
         of /process for those that went through, `errors` the others."""
@@ -193,7 +201,7 @@ def create_app(
 
         async def all_files():
             return await asyncio.gather(
-                *(_process_upload(app, upload, merge_captions, filter, scores) for upload in files)
+                *(_process_upload(app, upload, merge_captions, filter, scores, raw) for upload in files)
             )
 
         outcomes = await _guard(request, all_files())
@@ -294,7 +302,12 @@ async def _disconnected(request: Request) -> None:
 
 
 async def _process_upload(
-    app: FastAPI, upload: UploadFile, merge_captions: bool, filter_mode: FilterMode | None, scores: bool
+    app: FastAPI,
+    upload: UploadFile,
+    merge_captions: bool,
+    filter_mode: FilterMode | None,
+    scores: bool,
+    raw: bool,
 ) -> dict[str, Any] | HTTPException:
     """The answer for one uploaded file, or the error to answer with."""
     engine: LayoutEngine = app.state.engine
@@ -331,7 +344,7 @@ async def _process_upload(
         if path is not None:
             _unlink(path)
     metrics.DOCUMENTS.labels("ok").inc()
-    return _answer(name, document, engine, merge_captions, filter_mode, scores)
+    return _answer(name, document, engine, merge_captions, filter_mode, scores, raw)
 
 
 def _answer(
@@ -341,13 +354,14 @@ def _answer(
     merge_captions: bool,
     filter_mode: FilterMode | None,
     scores: bool,
+    raw: bool,
 ) -> dict[str, Any]:
     if merge_captions:
         elements = document.typed_areas()
     else:
         elements = document.elements(filter_mode.value if filter_mode else None, scores)
     seconds = document.seconds
-    return {
+    answer = {
         "filename": name,
         "num_pages": document.num_pages,
         "num_elements": len(elements),
@@ -358,6 +372,9 @@ def _answer(
         "device": engine.model.device,
         "elements": elements,
     }
+    if raw:
+        answer["regions"] = document.raw_regions()
+    return answer
 
 
 async def _save(upload: UploadFile, directory: str | None) -> Path:

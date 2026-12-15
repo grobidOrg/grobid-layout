@@ -72,6 +72,20 @@ def test_raw_regions_filters_and_scores(client, tmp_path):
     assert client.post("/process?filter=unknown", files=upload(pdf)).status_code == 422
 
 
+def test_raw_adds_the_regions_to_the_typed_areas(client, tmp_path):
+    pdf = make_pdf(tmp_path / "paper.pdf", [400])
+    plain = client.post("/process", files=upload(pdf)).json()
+    answer = client.post("/process?raw=true", files=upload(pdf)).json()
+    assert "regions" not in plain
+    # what GROBID is sent does not change
+    assert answer["elements"] == plain["elements"]
+    assert answer["num_elements"] == len(answer["elements"])
+    region = {"page": 1, "x": 0, "y": 0, "width": 400, "height": PAGE_HEIGHT, "type": "image", "score": 0.9}
+    assert answer["regions"] == [region]
+    batch = client.post("/batch?raw=true", files=[("files", upload(pdf)["file"])]).json()
+    assert batch["results"][0]["regions"] == [region]
+
+
 def test_not_a_pdf(client):
     response = client.post("/process", files={"file": ("notes.txt", b"hello", "text/plain")})
     assert response.status_code == 400

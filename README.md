@@ -142,6 +142,14 @@ Query parameters:
   numbers). `false`: the regions of the detector with its 23 labels.
 - `filter=display|paratext|grobid`, with `merge_captions=false`: keep the regions of a category.
 - `scores=true`, with `merge_captions=false`: add the detection scores.
+- `raw=true`: the raw answer of the detector as well, in the same request. `elements` does not
+  change, and `regions` holds the regions it was made from, with the labels of the model, their
+  scores, and coordinates to 0.01 point rather than cut to whole points:
+  `{"page": 1, "x": 51.27, "y": 32.4, "width": 192.13, "height": 17.02, "type": "header", "score": 0.8731}`.
+  These are the regions the service keeps, after the score threshold and the removal of
+  duplicates. It works with `/batch` too, and with the GROBID client
+  (`--typed_area_server 'http://localhost:8080/process?raw=true'`), which reads `elements` and
+  saves the whole answer.
 
 Errors: 400 not a PDF, 413 too large or too many pages, 422 a PDF poppler cannot render, 503 with
 `Retry-After` when too many documents are waiting, 504 when rendering timed out.
