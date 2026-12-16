@@ -39,13 +39,16 @@ def test_a_pdf_through_the_model(tmp_path, model_dir):
             image = np.full((842, 595, 3), 255, dtype=np.uint8)
             image[200:500, 100:500] = 40
             boxes = engine.model.detect([engine.model.prepare(image)])[0]
-            return document, boxes, engine.info()
+            return document, boxes, engine.info(), engine.raw_regions(document)
         finally:
             await engine.stop()
 
-    document, boxes, info = asyncio.run(scenario())
+    document, boxes, info, raw = asyncio.run(scenario())
     assert document.num_pages == 3
     assert document.typed_areas() == []
+    # nothing to keep on blank pages, where the model still answers its 300 boxes a page
+    assert [sum(region["page"] == page for region in raw) for page in (1, 2, 3)] == [300] * 3
+    assert all(region["score"] <= 0.5 for region in raw)
     assert info["model"] == "PP-DocLayout-L"
     assert boxes.shape[1] == 6
     for _class_id, score, x1, y1, x2, y2 in boxes.tolist():

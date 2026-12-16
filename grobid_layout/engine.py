@@ -77,6 +77,8 @@ class Document:
     timings: dict[str, float] = field(default_factory=dict)
     #: the labels of the model, which tell how its captions are named
     labels: tuple[str, ...] | None = None
+    #: what the model answered for each page, before any box is dropped: see raw_regions()
+    raw_boxes: list[np.ndarray] = field(default_factory=list)
 
     def typed_areas(self) -> list[dict[str, Any]]:
         """The GROBID typed areas: one figure or table per caption, and the paratext."""
@@ -101,19 +103,6 @@ class Document:
         if filter_mode:
             elements = grouping.filter_and_aggregate(elements, grouping.FILTERS[filter_mode])
         return elements
-
-    def raw_regions(self) -> list[dict[str, Any]]:
-        """The detector regions as they come, with the labels of the model, the scores, and
-        coordinates that are not cut to whole points: what typed_areas() is made from."""
-        return [
-            {
-                "page": region["page"],
-                **{key: round(region[key], 2) for key in ("x", "y", "width", "height")},
-                "type": region["type"],
-                "score": round(region["score"], 4),
-            }
-            for region in self.regions
-        ]
 
 
 class _PageJob:
@@ -390,10 +379,30 @@ class LayoutEngine:
             await loop.run_in_executor(None, shutil.rmtree, work_dir, True)
 
         regions: list[dict[str, Any]] = []
-        for number, boxes in enumerate(results, 1):
-            regions.extend(self.model.regions(boxes, number))
-        labels = tuple(self.model.config.labels)
-        return Document(num_pages=pages, regions=regions, timings=timings, labels=labels)
+        for number, (kept, _) in enumerate(results, 1):
+            regions.extend(self.model.regions(kept, number))
+        return Document(
+            num_pages=pages,
+            regions=regions,
+            timings=timings,
+            labels=tuple(self.model.config.labels),
+            raw_boxes=[raw for _, raw in results],
+        )
+
+    def raw_regions(self, document: Document) -> list[dict[str, Any]]:
+        """Everything the model answered for a document, page by page and in its order: no
+        score threshold, no removal of duplicates, nothing merged. That is 100 or 300 regions
+        a page, most of them with a low score."""
+        return [
+            {
+                "page": region["page"],
+                **{key: round(region[key], 2) for key in ("x", "y", "width", "height")},
+                "type": region["type"],
+                "score": round(region["score"], 4),
+            }
+            for number, boxes in enumerate(document.raw_boxes, 1)
+            for region in self.model.regions(boxes, number)
+        ]
 
     def _prepare(self, file: Path) -> PreparedPage:
         page = self.model.prepare(render.read_page(file))
@@ -460,9 +469,12 @@ class LayoutEngine:
             limit = min(limit, max(1, math.ceil((self._queue.qsize() + 1) / (self._idle + 1))))
         return limit
 
-    def _infer(self, pages: list[PreparedPage], replica: int = 0) -> list[np.ndarray]:
+    def _infer(self, pages: list[PreparedPage], replica: int = 0) -> list[tuple[np.ndarray, np.ndarray]]:
+        """The kept boxes of each page, and all those of the model."""
         begin = time.perf_counter()
-        boxes = self.model.detect(pages, replica)
+        boxes = [
+            (self.model.keep(raw, page), raw) for raw, page in zip(self.model.run(pages, replica), pages)
+        ]
         metrics.STAGE_SECONDS.labels("inference").observe(time.perf_counter() - begin)
         metrics.BATCHES.inc()
         metrics.BATCH_SIZE.observe(len(pages))

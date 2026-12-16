@@ -49,7 +49,8 @@ def make_pdf(path: Path, widths: list[int]) -> Path:
 
 class FakeModel:
     """Stands for LayoutModel: every page gets one "image" box of its own size, so that a
-    region tells which page it comes from, and the batches are recorded."""
+    region tells which page it comes from, and a "text" box whose score is too low to be kept.
+    The batches are recorded."""
 
     def __init__(self, device: str = "cpu", delay: float = 0.0, fail: bool = False, gpus: int = 0):
         self.device = device
@@ -68,7 +69,7 @@ class FakeModel:
         height, width = bgr.shape[:2]
         return PreparedPage(np.zeros((2, 2, 3), dtype=np.uint8), width, height)
 
-    def detect(self, pages, replica: int = 0) -> list[np.ndarray]:
+    def run(self, pages, replica: int = 0) -> list[np.ndarray]:
         if self.delay:
             time.sleep(self.delay)
         with self._lock:
@@ -76,7 +77,13 @@ class FakeModel:
             self.batch_replicas.append(replica)
         if self.fail:
             raise RuntimeError("the model broke")
-        return [np.asarray([[1, 0.9, 0, 0, page.width, page.height]], dtype=np.float32) for page in pages]
+        return [
+            np.asarray([[1, 0.9, 0, 0, page.width, page.height], [0, 0.1, 10, 20, 40, 60]], dtype=np.float32)
+            for page in pages
+        ]
+
+    def keep(self, boxes: np.ndarray, page: PreparedPage) -> np.ndarray:
+        return boxes[boxes[:, 1] > 0.5]
 
     def regions(self, boxes: np.ndarray, page_number: int) -> list[dict]:
         return [

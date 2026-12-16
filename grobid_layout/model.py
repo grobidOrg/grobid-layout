@@ -368,22 +368,23 @@ class LayoutModel:
             )
         return np.split(np.asarray(boxes, dtype=np.float32), np.cumsum(counts)[:-1])
 
+    def keep(self, boxes: np.ndarray, page: PreparedPage) -> np.ndarray:
+        """The boxes of a page that are kept, out of those of run(): see postprocess."""
+        if self.ordered:
+            return filter_ordered_boxes(boxes, page.width, page.height, self.threshold, self.config.labels)
+        return filter_boxes(boxes, page.width, page.height, self.threshold, self.config.image_class)
+
     def detect(self, pages: Sequence[PreparedPage], replica: int = 0) -> list[np.ndarray]:
         """The kept boxes of every page of the batch, in pixels of the page images."""
-        if self.ordered:
-            return [
-                filter_ordered_boxes(boxes, page.width, page.height, self.threshold, self.config.labels)
-                for boxes, page in zip(self.run(pages, replica), pages)
-            ]
-        return [
-            filter_boxes(boxes, page.width, page.height, self.threshold, self.config.image_class)
-            for boxes, page in zip(self.run(pages, replica), pages)
-        ]
+        return [self.keep(boxes, page) for boxes, page in zip(self.run(pages, replica), pages)]
 
     def regions(self, boxes: np.ndarray, page_number: int) -> list[dict[str, Any]]:
-        """The boxes of a page as regions in points: {page, x, y, width, height, type, score}."""
+        """The boxes of a page, kept or of run(), as regions in points:
+        {page, x, y, width, height, type, score}."""
         regions = []
-        for class_id, score, x1, y1, x2, y2 in boxes.tolist():
+        for class_id, score, x1, y1, x2, y2, *_ in boxes.tolist():
+            if class_id < 0:  # a row that only fills the output of the model up
+                continue
             x1, y1, x2, y2 = x1 * self._scale, y1 * self._scale, x2 * self._scale, y2 * self._scale
             regions.append(
                 {

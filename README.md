@@ -142,14 +142,22 @@ Query parameters:
   numbers). `false`: the regions of the detector with its 23 labels.
 - `filter=display|paratext|grobid`, with `merge_captions=false`: keep the regions of a category.
 - `scores=true`, with `merge_captions=false`: add the detection scores.
-- `raw=true`: the raw answer of the detector as well, in the same request. `elements` does not
-  change, and `regions` holds the regions it was made from, with the labels of the model, their
-  scores, and coordinates to 0.01 point rather than cut to whole points:
+- `raw=true`: adds `regions`, everything the model answered, before the service filters and
+  merges anything; `elements` does not change. A region is
   `{"page": 1, "x": 51.27, "y": 32.4, "width": 192.13, "height": 17.02, "type": "header", "score": 0.8731}`.
-  These are the regions the service keeps, after the score threshold and the removal of
-  duplicates. It works with `/batch` too, and with the GROBID client
+  The models always give the same number of them, 300 a page (100 for PP-DocLayout-S and -M),
+  most with a low score: to use them, apply a threshold of your own. It works with `/batch`
+  too, and with the GROBID client
   (`--typed_area_server 'http://localhost:8080/process?raw=true'`), which reads `elements` and
   saves the whole answer.
+
+The three stages of the detection, and how to get each:
+
+| Stage | Request | Under |
+|---|---|---|
+| 1. What the model answers | `raw=true` | `regions` |
+| 2. After the score threshold, the removal of duplicates and the clipping to the page | `merge_captions=false&scores=true` | `elements` |
+| 3. Merged into the typed areas of GROBID | no parameter | `elements` |
 
 Errors: 400 not a PDF, 413 too large or too many pages, 422 a PDF poppler cannot render, 503 with
 `Retry-After` when too many documents are waiting, 504 when rendering timed out.

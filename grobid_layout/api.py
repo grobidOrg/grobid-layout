@@ -168,8 +168,9 @@ def create_app(
         raw: bool = Query(
             False,
             description=(
-                "Add the regions of the detector to the answer, under `regions`, whatever "
-                "`elements` holds: the labels of the model, the scores, coordinates to 0.01 point."
+                "Add everything the model answered, under `regions`, before any filtering or "
+                "merging: 100 or 300 regions a page, with the labels of the model and the scores. "
+                "`elements` does not change."
             ),
         ),
     ):
@@ -179,7 +180,8 @@ def create_app(
         outcome = await _guard(request, _process_upload(app, file, merge_captions, filter, scores, raw))
         if isinstance(outcome, HTTPException):
             raise outcome
-        return outcome
+        # thousands of regions: written as JSON aside, for the service to go on meanwhile
+        return await asyncio.to_thread(JSONResponse, outcome) if raw else outcome
 
     @app.post("/batch", summary="Layout areas of several PDFs", tags=["Layout"])
     async def batch(
@@ -211,7 +213,7 @@ def create_app(
             for upload, o in zip(files, outcomes)
             if isinstance(o, HTTPException)
         ]
-        return {
+        answer = {
             "results": results,
             "errors": errors,
             "summary": {
@@ -221,6 +223,7 @@ def create_app(
                 "wall_time_seconds": round(time.perf_counter() - begin, 3),
             },
         }
+        return await asyncio.to_thread(JSONResponse, answer) if raw else answer
 
     return app
 
@@ -344,7 +347,10 @@ async def _process_upload(
         if path is not None:
             _unlink(path)
     metrics.DOCUMENTS.labels("ok").inc()
-    return _answer(name, document, engine, merge_captions, filter_mode, scores, raw)
+    answer = _answer(name, document, engine, merge_captions, filter_mode, scores)
+    if raw:
+        answer["regions"] = await asyncio.to_thread(engine.raw_regions, document)
+    return answer
 
 
 def _answer(
@@ -354,14 +360,13 @@ def _answer(
     merge_captions: bool,
     filter_mode: FilterMode | None,
     scores: bool,
-    raw: bool,
 ) -> dict[str, Any]:
     if merge_captions:
         elements = document.typed_areas()
     else:
         elements = document.elements(filter_mode.value if filter_mode else None, scores)
     seconds = document.seconds
-    answer = {
+    return {
         "filename": name,
         "num_pages": document.num_pages,
         "num_elements": len(elements),
@@ -372,9 +377,6 @@ def _answer(
         "device": engine.model.device,
         "elements": elements,
     }
-    if raw:
-        answer["regions"] = document.raw_regions()
-    return answer
 
 
 async def _save(upload: UploadFile, directory: str | None) -> Path:

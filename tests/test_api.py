@@ -72,7 +72,7 @@ def test_raw_regions_filters_and_scores(client, tmp_path):
     assert client.post("/process?filter=unknown", files=upload(pdf)).status_code == 422
 
 
-def test_raw_adds_the_regions_to_the_typed_areas(client, tmp_path):
+def test_raw_adds_all_the_model_answered(client, tmp_path):
     pdf = make_pdf(tmp_path / "paper.pdf", [400])
     plain = client.post("/process", files=upload(pdf)).json()
     answer = client.post("/process?raw=true", files=upload(pdf)).json()
@@ -80,10 +80,14 @@ def test_raw_adds_the_regions_to_the_typed_areas(client, tmp_path):
     # what GROBID is sent does not change
     assert answer["elements"] == plain["elements"]
     assert answer["num_elements"] == len(answer["elements"])
-    region = {"page": 1, "x": 0, "y": 0, "width": 400, "height": PAGE_HEIGHT, "type": "image", "score": 0.9}
-    assert answer["regions"] == [region]
+    regions = [
+        {"page": 1, "x": 0, "y": 0, "width": 400, "height": PAGE_HEIGHT, "type": "image", "score": 0.9},
+        # under the threshold: in no other answer
+        {"page": 1, "x": 10, "y": 20, "width": 30, "height": 40, "type": "text", "score": 0.1},
+    ]
+    assert answer["regions"] == regions
     batch = client.post("/batch?raw=true", files=[("files", upload(pdf)["file"])]).json()
-    assert batch["results"][0]["regions"] == [region]
+    assert batch["results"][0]["regions"] == regions
 
 
 def test_not_a_pdf(client):
