@@ -3,6 +3,7 @@
 #
 #   docker build -f deploy/docker/Dockerfile -t grobid-layout .
 #   docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=gpu .
+#   docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu-cuda12 --build-arg EXTRA=gpu-cuda12 .
 #
 #   docker run --rm -p 8080:8080 grobid-layout
 #   docker run --rm -p 8080:8080 --gpus all grobid-layout:gpu
@@ -23,9 +24,10 @@
 # A directory mounted at /model, with the two files of a model or one subdirectory per model,
 # replaces the models of the image.
 #
-# The GPU image carries the CUDA and cuDNN libraries as Python wheels: the host only needs the
-# NVIDIA driver and the NVIDIA Container Toolkit. ONNX Runtime 1.27 and later is built for
-# CUDA 13, which needs a recent driver (see the README).
+# The GPU images carry the CUDA and cuDNN libraries as Python wheels: the host only needs the
+# NVIDIA driver and the NVIDIA Container Toolkit. EXTRA=gpu is CUDA 13, for GPUs from Turing (T4)
+# on with driver 580 or later; EXTRA=gpu-cuda12 is CUDA 12, for the V100 and older drivers (see
+# "Devices" in the README).
 
 # -- the models: exported on the machine that builds, whatever the platform of the image (an
 # ONNX file is the same for all), with packages that do not go into the image
@@ -62,7 +64,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends poppler-utils fonts-urw-base35 poppler-data \
     && rm -rf /var/lib/apt/lists/*
 
-# cpu or gpu: ONNX Runtime for the CPU, or for CUDA
+# cpu, gpu or gpu-cuda12: ONNX Runtime for the CPU, for CUDA 13 or for CUDA 12
 ARG EXTRA=cpu
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \

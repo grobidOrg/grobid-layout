@@ -34,6 +34,7 @@ those of the machine, and other fonts move some boxes.
 ```bash
 uv sync --extra cpu            # CPU (Linux, macOS, Windows), and CoreML on a Mac
 uv sync --extra gpu            # NVIDIA GPU: ONNX Runtime for CUDA, with the CUDA and cuDNN wheels
+uv sync --extra gpu-cuda12     # the same for a V100 or a driver before 580 (see Devices)
                                # (one or the other, not both)
 
 uv run grobid-layout serve     # http://localhost:8080
@@ -197,8 +198,17 @@ Without a server, `grobid-layout predict paper.pdf -o out/` writes `out/paper.ty
 A device asked for by name that cannot be used is an error, not a silent fall back to the CPU.
 
 - **NVIDIA**: the `gpu` extra installs ONNX Runtime for CUDA together with the CUDA and cuDNN
-  libraries as wheels, so the machine only needs the driver. ONNX Runtime 1.27 and later is
-  built for CUDA 13, which needs a recent driver (Modal's, 610, is fine).
+  libraries as wheels, so the machine only needs the driver. There are two builds, and the
+  Docker images follow them:
+
+  | Extra | Docker tag | GPUs | Driver | Holds |
+  |---|---|---|---|---|
+  | `gpu` | `latest-gpu` | Turing and later: T4, A10, A100, L4, H100, RTX 20 and up | 580 or later | CUDA 13, current ONNX Runtime and cuDNN |
+  | `gpu-cuda12` | `latest-gpu-cuda12` | the same up to Hopper, and **Volta: V100** | 525 or later | CUDA 12.9, ONNX Runtime 1.26, cuDNN 9.10 |
+
+  CUDA 13 and cuDNN 9.11 dropped the V100, and ONNX Runtime 1.26 is the last on PyPI for CUDA
+  12: `gpu-cuda12` stays at these versions. It was tested on a T4; on a V100 it has **not been
+  run yet** (its libraries do hold the code for it).
 - **Several GPUs**: one process uses them all. Each GPU gets its own session, with its copy of
   the model and its 2 inferences, and all of them take pages from the same queue, so a GPU
   that is free takes the next pages. The GPUs are counted from the device nodes
@@ -300,15 +310,17 @@ Things to know:
 ```bash
 docker run --rm -p 8080:8080 lfoppiano/grobid-layout                          # CPU
 docker run --rm -p 8080:8080 --gpus all lfoppiano/grobid-layout:latest-gpu    # NVIDIA GPUs
+docker run --rm -p 8080:8080 --gpus all lfoppiano/grobid-layout:latest-gpu-cuda12    # V100
 ```
 
 | Image | For | Platforms |
 |---|---|---|
 | `lfoppiano/grobid-layout:latest` | CPU | amd64, arm64 (Apple Silicon included) |
-| `lfoppiano/grobid-layout:latest-gpu` | NVIDIA GPUs, and the CPU when there is none | amd64 |
+| `lfoppiano/grobid-layout:latest-gpu` | NVIDIA GPUs from Turing (T4) on, driver 580 or later; the CPU when there is none | amd64 |
+| `lfoppiano/grobid-layout:latest-gpu-cuda12` | V100, and drivers before 580 (525 or later); the CPU when there is none | amd64 |
 
 The images are on [Docker Hub](https://hub.docker.com/r/lfoppiano/grobid-layout). `latest`
-follows `main`; a release `v1.2.3` gives `1.2.3` and `1.2.3-gpu`. The service is at
+follows `main`; a release `v1.2.3` gives `1.2.3`, `1.2.3-gpu` and `1.2.3-gpu-cuda12`. The service is at
 `http://localhost:8080/process`, and its settings are `GROBID_LAYOUT_*` variables
 (`-e GROBID_LAYOUT_MAX_BATCH_SIZE=16`), as on a machine of your own.
 
@@ -317,8 +329,8 @@ follows `main`; a release `v1.2.3` gives `1.2.3` and `1.2.3-gpu`. The service is
   PP-DocLayout-L unless told otherwise: `-e GROBID_LAYOUT_MODEL=PP-DocLayoutV3`. One container
   runs one model; for two models, run two containers. A directory of models mounted at `/model`
   replaces those of the image.
-- **GPUs**: the GPU image carries the CUDA and cuDNN libraries, so the machine needs only the
-  NVIDIA driver and the NVIDIA Container Toolkit. It uses every GPU the container is given:
+- **GPUs**: the GPU images carry the CUDA and cuDNN libraries, so the machine needs only the
+  NVIDIA driver and the NVIDIA Container Toolkit. They use every GPU the container is given:
   `--gpus all`, or `--gpus '"device=0,1"'` for some of them.
 - **Compose**: `deploy/docker/compose.yaml` has both services.
 
@@ -327,6 +339,7 @@ To build the images from this repository:
 ```bash
 docker build -f deploy/docker/Dockerfile -t grobid-layout .
 docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu --build-arg EXTRA=gpu .
+docker build -f deploy/docker/Dockerfile -t grobid-layout:gpu-cuda12 --build-arg EXTRA=gpu-cuda12 .
 ```
 
 `--build-arg MODELS="PP-DocLayout-L PP-DocLayoutV3"` puts only these two models in the image
@@ -336,7 +349,7 @@ with a directory mounted at `/model`.
 
 The images are built by `.github/workflows/docker.yml`, which before publishing them on Docker
 Hub starts each of them with each of its models and sends it a PDF: the CPU image on an amd64 and on an arm64
-machine, the GPU image on the CPU, the machines of the continuous integration having no GPU.
+machine, the GPU images on the CPU, the machines of the continuous integration having no GPU.
 The same check for an image of yours: `deploy/docker/test_image.sh grobid-layout`.
 
 ## Measurements

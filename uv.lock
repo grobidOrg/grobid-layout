@@ -10,6 +10,7 @@ resolution-markers = [
 conflicts = [[
     { package = "grobid-layout", extra = "cpu" },
     { package = "grobid-layout", extra = "gpu" },
+    { package = "grobid-layout", extra = "gpu-cuda12" },
 ]]
 
 [[package]]
@@ -32,7 +33,7 @@ dependencies = [
     { name = "frozenlist" },
     { name = "multidict" },
     { name = "propcache" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
     { name = "yarl" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/6c/4c/bdccd81e9ee225b69c60e7766c9a5b05364f118f4d383713b89a682d772d/aiohttp-3.14.5.tar.gz", hash = "sha256:5558a7f5a05af9ecf744af91e5baefc436f93c9333e656c27ec253f9a6bbe178", size = 8078052, upload-time = "2026-10-11T01:05:12.408Z" }
@@ -187,7 +188,7 @@ version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "frozenlist" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/61/62/06741b579156360248d1ec624842ad0edf697050bbaf7c3e46394e106ad1/aiosignal-1.4.0.tar.gz", hash = "sha256:f47eecd9468083c2029cc99945502cb7708b082c232f9aca65da147157b251c7", size = 25007, upload-time = "2025-07-03T22:54:43.528Z" }
 wheels = [
@@ -218,7 +219,7 @@ version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "idna" },
-    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a1/98/7e457a3b014976887a050561955c0b76e1e7e2d6e27b78ecef2ef80518f2/anyio-4.16.0.tar.gz", hash = "sha256:59bb03251907983d1603d27c3087ddb1e93299ea2163adcdba37899a4fb12ffb", size = 310971, upload-time = "2026-11-01T11:20:07.282Z" }
 wheels = [
@@ -482,8 +483,8 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "huggingface-hub" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
     { name = "opencv-python-headless" },
     { name = "prometheus-client" },
     { name = "python-multipart" },
@@ -496,7 +497,11 @@ cpu = [
     { name = "onnxruntime" },
 ]
 gpu = [
-    { name = "onnxruntime-gpu", extra = ["cuda", "cudnn"], marker = "extra == 'extra-13-grobid-layout-gpu'" },
+    { name = "onnxruntime-gpu", version = "1.32.0", source = { registry = "https://pypi.org/simple" }, extra = ["cuda", "cudnn"], marker = "extra == 'extra-13-grobid-layout-gpu' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+]
+gpu-cuda12 = [
+    { name = "nvidia-cudnn-cu12" },
+    { name = "onnxruntime-gpu", version = "1.26.0", source = { registry = "https://pypi.org/simple" }, extra = ["cuda", "cudnn"], marker = "(extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra != 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra != 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
 ]
 modal = [
     { name = "modal" },
@@ -515,15 +520,17 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=0.30" },
     { name = "modal", marker = "extra == 'modal'", specifier = ">=1.4" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "nvidia-cudnn-cu12", marker = "extra == 'gpu-cuda12'", specifier = ">=9.10,<9.11" },
     { name = "onnxruntime", marker = "extra == 'cpu'", specifier = ">=1.21" },
-    { name = "onnxruntime-gpu", extras = ["cuda", "cudnn"], marker = "extra == 'gpu'", specifier = ">=1.21" },
+    { name = "onnxruntime-gpu", extras = ["cuda", "cudnn"], marker = "extra == 'gpu'", specifier = ">=1.27" },
+    { name = "onnxruntime-gpu", extras = ["cuda", "cudnn"], marker = "extra == 'gpu-cuda12'", specifier = ">=1.21,<1.27" },
     { name = "opencv-python-headless", specifier = ">=4.10,<5" },
     { name = "prometheus-client", specifier = ">=0.21" },
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
 ]
-provides-extras = ["cpu", "gpu", "modal"]
+provides-extras = ["cpu", "gpu", "gpu-cuda12", "modal"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -745,12 +752,12 @@ name = "httpx2"
 version = "2.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "anyio", marker = "sys_platform != 'emscripten' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
-    { name = "httpcore2", marker = "sys_platform != 'emscripten' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
-    { name = "httpx2-jsfetch", marker = "(python_full_version >= '3.12' and sys_platform == 'emscripten') or (python_full_version < '3.12' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (sys_platform != 'emscripten' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "anyio", marker = "sys_platform != 'emscripten' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "httpcore2", marker = "sys_platform != 'emscripten' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "httpx2-jsfetch", marker = "(python_full_version >= '3.12' and sys_platform == 'emscripten') or (python_full_version < '3.12' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (python_full_version < '3.12' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (python_full_version < '3.12' and extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (sys_platform != 'emscripten' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (sys_platform != 'emscripten' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (sys_platform != 'emscripten' and extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
     { name = "idna" },
-    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/07/34/15ac43ec1628a2528169ae86189ebdfa59bf7987e75fe3060a858f3c0902/httpx2-2.18.1.tar.gz", hash = "sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6", size = 106142, upload-time = "2026-12-07T12:51:56.39Z" }
 wheels = [
@@ -774,7 +781,7 @@ dependencies = [
     { name = "click" },
     { name = "filelock" },
     { name = "fsspec" },
-    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
     { name = "httpx2" },
     { name = "packaging" },
     { name = "pyyaml" },
@@ -1191,6 +1198,18 @@ wheels = [
 ]
 
 [[package]]
+name = "nvidia-cublas-cu12"
+version = "12.9.3.13"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "nvidia-cuda-nvrtc-cu12" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b9/19/1683e1b11352d03a8b1ab8a57fccec7064bfaaf862e7206331538e7fd6a1/nvidia_cublas_cu12-12.9.3.13-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:918a8781956115d34b1db49e0e7b7befba8d101661c4b560ed4d42e0e17bebc3", size = 574997333, upload-time = "2026-10-30T21:28:11.255Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/ea/9b6c36aef90766eebb4763aded157039e797ae9789c9c216e960d1d3cd47/nvidia_cublas_cu12-12.9.3.13-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:d7d51055f161b317c7105ddaae90e71eda059026074ffef93cf7cde2886bfe72", size = 581217458, upload-time = "2026-10-30T21:29:02.439Z" },
+]
+
+[[package]]
 name = "nvidia-cuda-nvrtc"
 version = "13.5.79"
 source = { registry = "https://pypi.org/simple" }
@@ -1202,6 +1221,16 @@ wheels = [
 ]
 
 [[package]]
+name = "nvidia-cuda-nvrtc-cu12"
+version = "12.9.86"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b8/85/e4af82cc9202023862090bfca4ea827d533329e925c758f0cde964cb54b7/nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", hash = "sha256:210cf05005a447e29214e9ce50851e83fc5f4358df8b453155d5e1918094dcb4", size = 89568129, upload-time = "2025-06-05T20:02:41.973Z" },
+    { url = "https://files.pythonhosted.org/packages/64/eb/c2295044b8f3b3b08860e2f6a912b702fc92568a167259df5dddb78f325e/nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:096d4de6bda726415dfaf3198d4f5c522b8e70139c97feef5cd2ca6d4cd9cead", size = 44528905, upload-time = "2025-06-05T20:02:29.754Z" },
+    { url = "https://files.pythonhosted.org/packages/52/de/823919be3b9d0ccbf1f784035423c5f18f4267fb0123558d58b813c6ec86/nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-win_amd64.whl", hash = "sha256:72972ebdcf504d69462d3bcd67e7b81edd25d0fb85a2c46d3ea3517666636349", size = 76408187, upload-time = "2025-06-05T20:12:27.819Z" },
+]
+
+[[package]]
 name = "nvidia-cuda-runtime"
 version = "13.5.76"
 source = { registry = "https://pypi.org/simple" }
@@ -1210,6 +1239,29 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/88/50/3e587a53bc63b696945a9d40b61c30d4bf96d811883fd84f0b745a3981ce/nvidia_cuda_runtime-13.5.76-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:9b23c3a1cfd00e47ab730c5f74c5ae75521feb803bf4e65b7870e8b6bbff5f13", size = 2510506, upload-time = "2026-12-07T17:03:27.451Z" },
     { url = "https://files.pythonhosted.org/packages/37/8c/a1a67a5279c74ee8c81645b7525f20fe9a7470015d5af6c6a0146a9b6977/nvidia_cuda_runtime-13.5.76-py3-none-win_amd64.whl", hash = "sha256:424d690b162ede9cfca058fb9f48a195d34cd67a424040a75fceb467b5caf9c8", size = 2799982, upload-time = "2026-12-07T17:13:32.352Z" },
     { url = "https://files.pythonhosted.org/packages/ad/19/9803a26ba75d3992391bdadf70621caf0162d2f1347da73618adff4db0c4/nvidia_cuda_runtime-13.5.76-py3-none-win_arm64.whl", hash = "sha256:b6012ba478ec8dd01fdb0b5bf5259d5c05bb5be1c571fb27d090d810846e0d61", size = 2778768, upload-time = "2026-12-07T17:17:59.753Z" },
+]
+
+[[package]]
+name = "nvidia-cuda-runtime-cu12"
+version = "12.9.79"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bc/e0/0279bd94539fda525e0c8538db29b72a5a8495b0c12173113471d28bce78/nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:83469a846206f2a733db0c42e223589ab62fd2fabac4432d2f8802de4bded0a4", size = 3515012, upload-time = "2025-06-05T20:00:35.519Z" },
+    { url = "https://files.pythonhosted.org/packages/bc/46/a92db19b8309581092a3add7e6fceb4c301a3fd233969856a8cbf042cd3c/nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:25bba2dfb01d48a9b59ca474a1ac43c6ebf7011f1b0b8cc44f54eb6ac48a96c3", size = 3493179, upload-time = "2025-06-05T20:00:53.735Z" },
+    { url = "https://files.pythonhosted.org/packages/59/df/e7c3a360be4f7b93cee39271b792669baeb3846c58a4df6dfcf187a7ffab/nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl", hash = "sha256:8e018af8fa02363876860388bd10ccb89eb9ab8fb0aa749aaf58430a9f7c4891", size = 3591604, upload-time = "2025-06-05T20:11:17.036Z" },
+]
+
+[[package]]
+name = "nvidia-cudnn-cu12"
+version = "9.10.2.21"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "nvidia-cublas-cu12" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/41/e79269ce215c857c935fd86bcfe91a451a584dfc27f1e068f568b9ad1ab7/nvidia_cudnn_cu12-9.10.2.21-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:c9132cc3f8958447b4910a1720036d9eff5928cc3179b0a51fb6d167c6cc87d8", size = 705026878, upload-time = "2025-06-06T21:52:51.348Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/51/e123d997aa098c61d029f76663dedbfb9bc8dcf8c60cbd6adbe42f76d049/nvidia_cudnn_cu12-9.10.2.21-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:949452be657fa16687d0930933f032835951ef0892b37d2d53824d1a84dc97a8", size = 706758467, upload-time = "2025-06-06T21:54:08.597Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/90/0bd6e586701b3a890fd38aa71c387dab4883d619d6e5ad912ccbd05bfd67/nvidia_cudnn_cu12-9.10.2.21-py3-none-win_amd64.whl", hash = "sha256:c6288de7d63e6cf62988f0923f96dc339cea362decb1bf5b3141883392a7d65e", size = 692992268, upload-time = "2025-06-06T21:55:18.114Z" },
 ]
 
 [[package]]
@@ -1241,6 +1293,19 @@ wheels = [
 ]
 
 [[package]]
+name = "nvidia-cufft-cu12"
+version = "11.4.1.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "nvidia-nvjitlink-cu12" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9b/2b/76445b0af890da61b501fde30650a1a4bd910607261b209cccb5235d3daa/nvidia_cufft_cu12-11.4.1.4-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:1a28c9b12260a1aa7a8fd12f5ebd82d027963d635ba82ff39a1acfa7c4c0fbcf", size = 200822453, upload-time = "2025-06-05T20:05:27.889Z" },
+    { url = "https://files.pythonhosted.org/packages/95/f4/61e6996dd20481ee834f57a8e9dca28b1869366a135e0d42e2aa8493bdd4/nvidia_cufft_cu12-11.4.1.4-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:c67884f2a7d276b4b80eb56a79322a95df592ae5e765cf1243693365ccab4e28", size = 200877592, upload-time = "2025-06-05T20:05:45.862Z" },
+    { url = "https://files.pythonhosted.org/packages/20/ee/29955203338515b940bd4f60ffdbc073428f25ef9bfbce44c9a066aedc5c/nvidia_cufft_cu12-11.4.1.4-py3-none-win_amd64.whl", hash = "sha256:8e5bfaac795e93f80611f807d42844e8e27e340e0cde270dcb6c65386d795b80", size = 200067309, upload-time = "2025-06-05T20:13:59.762Z" },
+]
+
+[[package]]
 name = "nvidia-curand"
 version = "10.4.5.76"
 source = { registry = "https://pypi.org/simple" }
@@ -1255,6 +1320,16 @@ wheels = [
 ]
 
 [[package]]
+name = "nvidia-curand-cu12"
+version = "10.3.10.19"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/14/1c/2a45afc614d99558d4a773fa740d8bb5471c8398eeed925fc0fcba020173/nvidia_curand_cu12-10.3.10.19-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:de663377feb1697e1d30ed587b07d5721fdd6d2015c738d7528a6002a6134d37", size = 68292066, upload-time = "2025-05-01T19:39:13.595Z" },
+    { url = "https://files.pythonhosted.org/packages/31/44/193a0e171750ca9f8320626e8a1f2381e4077a65e69e2fb9708bd479e34a/nvidia_curand_cu12-10.3.10.19-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:49b274db4780d421bd2ccd362e1415c13887c53c214f0d4b761752b8f9f6aa1e", size = 68295626, upload-time = "2025-05-01T19:39:38.885Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/98/1bd66fd09cbe1a5920cb36ba87029d511db7cca93979e635fd431ad3b6c0/nvidia_curand_cu12-10.3.10.19-py3-none-win_amd64.whl", hash = "sha256:e8129e6ac40dc123bd948e33d3e11b4aa617d87a583fa2f21b3210e90c743cde", size = 68774847, upload-time = "2025-05-01T19:48:52.93Z" },
+]
+
+[[package]]
 name = "nvidia-nvjitlink"
 version = "13.5.79"
 source = { registry = "https://pypi.org/simple" }
@@ -1266,13 +1341,23 @@ wheels = [
 ]
 
 [[package]]
+name = "nvidia-nvjitlink-cu12"
+version = "12.9.86"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/46/0c/c75bbfb967457a0b7670b8ad267bfc4fffdf341c074e0a80db06c24ccfd4/nvidia_nvjitlink_cu12-12.9.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", hash = "sha256:e3f1171dbdc83c5932a45f0f4c99180a70de9bd2718c1ab77d14104f6d7147f9", size = 39748338, upload-time = "2025-06-05T20:10:25.613Z" },
+    { url = "https://files.pythonhosted.org/packages/97/bc/2dcba8e70cf3115b400fef54f213bcd6715a3195eba000f8330f11e40c45/nvidia_nvjitlink_cu12-12.9.86-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:994a05ef08ef4b0b299829cde613a424382aff7efb08a7172c1fa616cc3af2ca", size = 39514880, upload-time = "2025-06-05T20:10:04.89Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/7e/2eecb277d8a98184d881fb98a738363fd4f14577a4d2d7f8264266e82623/nvidia_nvjitlink_cu12-12.9.86-py3-none-win_amd64.whl", hash = "sha256:cc6fcec260ca843c10e34c936921a1c426b351753587fdd638e8cff7b16bb9db", size = 35584936, upload-time = "2025-06-05T20:16:08.525Z" },
+]
+
+[[package]]
 name = "onnxruntime"
 version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "flatbuffers" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-13-grobid-layout-cpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-13-grobid-layout-cpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-13-grobid-layout-cpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-13-grobid-layout-cpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
     { name = "packaging" },
     { name = "protobuf" },
 ]
@@ -1305,12 +1390,59 @@ wheels = [
 
 [[package]]
 name = "onnxruntime-gpu"
-version = "1.32.0"
+version = "1.26.0"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.15'",
+    "python_full_version == '3.14.*'",
+    "python_full_version >= '3.12' and python_full_version < '3.14'",
+    "python_full_version < '3.12'",
+]
 dependencies = [
     { name = "flatbuffers" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "packaging" },
+    { name = "protobuf" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/0f/696b4f94a282952239ffed39db78cb17a00ad993acd929cfac010a09759b/onnxruntime_gpu-1.26.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4fa231294c2643911d2a7d16469c4808b0bdcdc4b5f4063d3a53744ce25b683a", size = 276956564, upload-time = "2026-05-08T19:15:35.133Z" },
+    { url = "https://files.pythonhosted.org/packages/ef/26/a417b7a1cdbbf56a389bfcd399255be23f30e5721e3e519472fe8dde9c99/onnxruntime_gpu-1.26.0-cp311-cp311-win_amd64.whl", hash = "sha256:cc5329aad02d9745cc3ae9cdb185bfa1aad242a7bf89b8c471280002ec40f98a", size = 226539455, upload-time = "2026-05-08T19:09:24.631Z" },
+    { url = "https://files.pythonhosted.org/packages/94/fd/59bee7cffaa435da44fefdeb63e29c61de4dbfa4b279852f59cd02c042ae/onnxruntime_gpu-1.26.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:3c01119ed4d9449d60367fa8ccffcd02bd3fe736754284e4b198d131f54edad6", size = 276971796, upload-time = "2026-05-08T19:15:46.192Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/e4/9b378a5466ea0bed65e5beb8e09254973c580a6522810a38afbcc45e5105/onnxruntime_gpu-1.26.0-cp312-cp312-win_amd64.whl", hash = "sha256:5f49c44689894650990e4c8a857d2edafc276fbd79bba57ceb224bd18d25d491", size = 226548963, upload-time = "2026-05-08T19:09:34.925Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/97/fe8979f44b9275654b42f7bb556e30789b71a1b22998c83b540df2b1b774/onnxruntime_gpu-1.26.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:cfda2fad535595bfc3e570eb588092717711dcb2957656d814695e0c9ceb1508", size = 276974871, upload-time = "2026-05-08T19:15:58.052Z" },
+    { url = "https://files.pythonhosted.org/packages/67/3f/59f1777a394625ecc9a85636de57dc47c25dbb5f888da050f1463955a0ce/onnxruntime_gpu-1.26.0-cp313-cp313-win_amd64.whl", hash = "sha256:6ab9f9c741d2e239b2e321ab0d389c04329d4ab7f11e3b92dd3aa7db1c59dee4", size = 226548083, upload-time = "2026-05-08T19:09:44.408Z" },
+    { url = "https://files.pythonhosted.org/packages/89/96/360328e3c463f7ea08e853c4239c397e83363dd0204de71a710dc1a544bd/onnxruntime_gpu-1.26.0-cp313-cp313t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:bcf6f347cad9f88a9a625c2b352cf9de927528aedb627ebbc089a201f1990b94", size = 276992052, upload-time = "2026-05-08T19:16:09.892Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/c8/aa2dc0e79bba577f37d5448bcb32fea79977e07506684d8138c19a0f1077/onnxruntime_gpu-1.26.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9e6e4fb1ec9ae1cf456534d9115f106ab2a1ae96fa513b4ed0f4795302b4a2c6", size = 276978254, upload-time = "2026-05-08T19:16:22.096Z" },
+    { url = "https://files.pythonhosted.org/packages/41/e7/923298431e669567d7ccc2a4c898b6534a47641a051569fd97165fe6d9b8/onnxruntime_gpu-1.26.0-cp314-cp314-win_amd64.whl", hash = "sha256:3e592439b0183d303c2374517b5b392599a3d50b2dc9de949b9b15731ac921c9", size = 229142768, upload-time = "2026-05-08T19:09:54.589Z" },
+    { url = "https://files.pythonhosted.org/packages/97/91/93ffe5431d154989f5e04864a25a97eea480997d771232bcbbc538188241/onnxruntime_gpu-1.26.0-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:56dc7b73954ff4bdc71f5b8ab306b6f61be5d007881b6ef423a609e2b9cd088b", size = 276991545, upload-time = "2026-05-08T19:16:33.347Z" },
+]
+
+[package.optional-dependencies]
+cuda = [
+    { name = "nvidia-cuda-nvrtc-cu12" },
+    { name = "nvidia-cuda-runtime-cu12" },
+    { name = "nvidia-cufft-cu12" },
+    { name = "nvidia-curand-cu12" },
+]
+cudnn = [
+    { name = "nvidia-cudnn-cu12" },
+]
+
+[[package]]
+name = "onnxruntime-gpu"
+version = "1.32.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.15'",
+    "python_full_version == '3.14.*'",
+    "python_full_version >= '3.12' and python_full_version < '3.14'",
+    "python_full_version < '3.12'",
+]
+dependencies = [
+    { name = "flatbuffers" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
     { name = "packaging" },
     { name = "protobuf" },
 ]
@@ -1349,8 +1481,8 @@ name = "opencv-python-headless"
 version = "4.14.0.94"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/67/8a/51ff1c6287be0b6cd3070cf095875da4ff7d6eda38507e6ada5608786a78/opencv_python_headless-4.14.0.94.tar.gz", hash = "sha256:4afa2ea1214453648be88259f035712454faa9039b686de7753569ba8eec1577", size = 96405664, upload-time = "2026-07-28T19:23:48.758Z" }
 wheels = [
@@ -1711,7 +1843,7 @@ name = "pytest"
 version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
     { name = "iniconfig" },
     { name = "packaging" },
     { name = "pluggy" },
@@ -1857,7 +1989,7 @@ version = "1.10.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/48/bb/3d8757f21e9a53d9035c9eb039a777047139a16bfdbedfc7a58241c3d914/starlette-1.10.0.tar.gz", hash = "sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b", size = 2734356, upload-time = "2026-10-24T15:04:12.342Z" }
 wheels = [
@@ -1890,7 +2022,7 @@ name = "tqdm"
 version = "4.70.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/0d/ea/b2a5bd54b28a324dae8211928b2d730b6547500342c7e6c6dea08bd0a485/tqdm-4.70.1.tar.gz", hash = "sha256:cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4", size = 171846, upload-time = "2026-09-11T07:25:16.601Z" }
 wheels = [
@@ -1963,7 +2095,7 @@ standard = [
     { name = "httptools" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
-    { name = "uvloop", marker = "(platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32') or (platform_python_implementation == 'PyPy' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (sys_platform == 'cygwin' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (sys_platform == 'win32' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu')" },
+    { name = "uvloop", marker = "(platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32') or (platform_python_implementation == 'PyPy' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (platform_python_implementation == 'PyPy' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (platform_python_implementation == 'PyPy' and extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (sys_platform == 'cygwin' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (sys_platform == 'cygwin' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (sys_platform == 'cygwin' and extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (sys_platform == 'win32' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu') or (sys_platform == 'win32' and extra == 'extra-13-grobid-layout-cpu' and extra == 'extra-13-grobid-layout-gpu-cuda12') or (sys_platform == 'win32' and extra == 'extra-13-grobid-layout-gpu' and extra == 'extra-13-grobid-layout-gpu-cuda12')" },
     { name = "watchfiles" },
     { name = "websockets" },
 ]

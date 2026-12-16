@@ -19,9 +19,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Exactly one of the two: both provide the `onnxruntime` module.
+# Exactly one of the three: all provide the `onnxruntime` module.
 cpu = ["onnxruntime>=1.21"]
-gpu = ["onnxruntime-gpu[cuda,cudnn]>=1.21"]
+# CUDA 13: GPUs from Turing (T4) on, driver 580 or later
+gpu = ["onnxruntime-gpu[cuda,cudnn]>=1.27"]
+# CUDA 12: also Volta (V100), and older drivers. ONNX Runtime 1.26 is the last on PyPI built for
+# CUDA 12, and cuDNN 9.10 the last that supports the GPUs before Turing
+gpu-cuda12 = ["onnxruntime-gpu[cuda,cudnn]>=1.21,<1.27", "nvidia-cudnn-cu12>=9.10,<9.11"]
 modal = ["modal>=1.4"]
 
 [project.scripts]
@@ -38,7 +42,7 @@ build-backend = "hatchling.build"
 packages = ["grobid_layout"]
 
 [tool.uv]
-conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }, { extra = "gpu-cuda12" }]]
 
 [tool.ruff]
 line-length = 110

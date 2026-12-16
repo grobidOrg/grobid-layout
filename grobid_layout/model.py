@@ -304,7 +304,9 @@ class LayoutModel:
             message = (
                 f"ONNX Runtime could not use {wanted} and fell back to {', '.join(actual)}. "
                 "For CUDA it needs the CUDA and cuDNN libraries of its build "
-                '(pip install "onnxruntime-gpu[cuda,cudnn]") and a GPU driver recent enough for them'
+                '(pip install "onnxruntime-gpu[cuda,cudnn]") and a GPU driver recent enough for them; '
+                "a V100, or a driver before 580, needs the CUDA 12 build "
+                '(pip install "grobid-layout[gpu-cuda12]", or the Docker image latest-gpu-cuda12)'
             )
             automatic = hardware.split_device(device)[0] == hardware.AUTO and not raw_providers
             if automatic and fall_back:

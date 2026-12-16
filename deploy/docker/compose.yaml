@@ -3,8 +3,11 @@
 #   docker compose -f deploy/docker/compose.yaml up layout              # CPU
 #   docker compose -f deploy/docker/compose.yaml up layout-gpu          # NVIDIA GPUs
 #
+# For a V100, or a driver before 580, give layout-gpu the image latest-gpu-cuda12 (and EXTRA
+# gpu-cuda12 if you build it).
+#
 # This runs the published images; with --build, the images are built from this repository
-# instead. Both hold the five models (see "The models" in the README) and run PP-DocLayout-L
+# instead. They hold the five models (see "The models" in the README) and run PP-DocLayout-L
 # unless GROBID_LAYOUT_MODEL names another, as in the lines commented out below.
 # Settings of the service are GROBID_LAYOUT_* variables (see the README): the ones below are
 # examples of what a deployment may want to change.

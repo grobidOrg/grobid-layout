@@ -1,9 +1,10 @@
 name: Docker
 
-# Builds the two images, checks each with a PDF and each of its models, and on main and on a
+# Builds the three images, checks each with a PDF and each of its models, and on main and on a
 # version tag publishes them on Docker Hub: lfoppiano/grobid-layout (CPU, amd64 and arm64) and the
-# same with the tag suffix -gpu (NVIDIA GPUs, amd64). main gives the tags latest and
-# latest-gpu, a tag v1.2.3 gives 1.2.3, 1.2, 1.2.3-gpu and 1.2-gpu.
+# same with the tag suffix -gpu (NVIDIA GPUs from Turing on, CUDA 13, amd64) and -gpu-cuda12
+# (CUDA 12, for the V100 and older drivers, amd64). main gives the tags latest, latest-gpu and
+# latest-gpu-cuda12, a tag v1.2.3 gives 1.2.3 and 1.2, and the same with the two suffixes.
 #
 # Publishing needs the secrets DOCKERHUB_USERNAME_LFOPPIANO and DOCKERHUB_TOKEN_LFOPPIANO: a Docker
 # Hub account that can write to the repository, and an access token of it.
@@ -40,12 +41,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [cpu, gpu]
+        # the extras of pyproject.toml
+        variant: [cpu, gpu, gpu-cuda12]
     steps:
       - uses: actions/checkout@v4
 
       - name: Make room for the GPU image
-        if: matrix.variant == 'gpu'
+        if: matrix.variant != 'cpu'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
@@ -75,10 +77,10 @@ jobs:
           docker image ls grobid-layout
           docker run --rm --entrypoint sh grobid-layout:test -c 'du -sh /model/* /opt/venv'
           docker run --rm grobid-layout:test info | tee info.json
-          provider=${{ matrix.variant == 'gpu' && 'CUDAExecutionProvider' || 'CPUExecutionProvider' }}
+          provider=${{ matrix.variant != 'cpu' && 'CUDAExecutionProvider' || 'CPUExecutionProvider' }}
           grep -q "$provider" info.json || { echo "::error::no $provider in the ${{ matrix.variant }} image"; exit 1; }
 
-      # the runners have no GPU: the GPU image is checked on the CPU, which it falls back to
+      # the runners have no GPU: the GPU images are checked on the CPU, which they fall back to
       - name: Test on amd64
         run: deploy/docker/test_image.sh grobid-layout:test $MODELS
 
@@ -144,6 +146,9 @@ jobs:
           - variant: gpu
             platforms: linux/amd64
             suffix: "-gpu"
+          - variant: gpu-cuda12
+            platforms: linux/amd64
+            suffix: "-gpu-cuda12"
     steps:
       - name: Docker Hub account
         # said here, before the build, rather than by a refused push at the end of it
@@ -159,7 +164,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Make room for the GPU image
-        if: matrix.variant == 'gpu'
+        if: matrix.variant != 'cpu'
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
       - uses: docker/setup-qemu-action@v3
