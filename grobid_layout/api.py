@@ -128,7 +128,8 @@ def create_app(
     app.state.engine = engine
     app.state.settings = settings
     app.state.startup = None
-    app.add_middleware(MaxBodySize, max_bytes=settings.max_upload_mb << 20)
+    if settings.max_upload_mb:
+        app.add_middleware(MaxBodySize, max_bytes=settings.max_upload_mb << 20)
 
     @app.get("/health", summary="Liveness", tags=["Status"])
     async def health():
@@ -369,6 +370,7 @@ def _answer(
     return {
         "filename": name,
         "num_pages": document.num_pages,
+        "skipped_pages": document.skipped_pages,
         "num_elements": len(elements),
         "processing_time_seconds": round(seconds, 3),
         "queue_time_seconds": round(document.waited, 3),

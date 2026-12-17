@@ -132,6 +132,9 @@ def predict(args: argparse.Namespace) -> int:
                     print(f"{pdf}: {document}", file=sys.stderr)
                     failed += 1
                     continue
+                if document.skipped_pages:
+                    pages = ", ".join(map(str, document.skipped_pages))
+                    print(f"{pdf}: pages left out, too slow to render: {pages}", file=sys.stderr)
                 elements = document.elements(args.filter, args.scores) if args.raw else document.typed_areas()
                 text = json.dumps(elements, indent=2)
                 if args.output:

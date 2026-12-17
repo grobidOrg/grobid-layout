@@ -2,7 +2,9 @@
 
 import asyncio
 import os
+import shutil
 
+import numpy as np
 import pytest
 
 from grobid_layout import render
@@ -193,6 +195,138 @@ def test_documents_wait_for_their_turn_then_are_refused(tmp_path, settings):
     assert outcomes[3].retry_after >= 1
     assert outcomes[1].waited > 0.1
     assert info["in_flight"] == 0 and info["waiting"] == 0
+
+
+@pytest.fixture
+def slow_poppler(tmp_path, monkeypatch):
+    """Puts a pdftoppm before the real one that takes 0.4 s a page, and for ever on some."""
+
+    def install(*stuck: int) -> None:
+        directory = tmp_path / "bin"
+        directory.mkdir()
+        script = directory / "pdftoppm"
+        # called as: pdftoppm -r DPI -jpeg -f FIRST -l LAST PDF PREFIX
+        script.write_text(f"""#!/bin/sh
+[ "$1" = -v ] && exec {shutil.which("pdftoppm")} -v
+page=$5
+while [ "$page" -le "$7" ]; do
+  case " {" ".join(map(str, stuck))} " in *" $page "*) exec sleep 60;; esac
+  sleep 0.4
+  {shutil.which("pdftoppm")} -r "$2" -jpeg -f "$page" -l "$page" "$8" "$9" || exit 1
+  page=$((page + 1))
+done
+""")
+        script.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{directory}:{os.environ['PATH']}")
+
+    return install
+
+
+async def process_one(settings, pdf):
+    engine = await started(settings, FakeModel())
+    try:
+        return await engine.process(pdf), os.listdir(settings.tmp_dir)
+    finally:
+        await engine.stop()
+
+
+def test_the_time_to_render_is_given_to_each_page(tmp_path, settings, slow_poppler):
+    slow_poppler()
+    settings.render_chunk_pages = 8
+    settings.render_timeout_s = 1.2  # the 8 pages take 3.2 s
+    pdf = make_pdf(tmp_path / "slow.pdf", [200 + i for i in range(8)])
+    document, _ = run(process_one(settings, pdf))
+    assert widths(document) == [200 + i for i in range(8)]
+    assert document.skipped_pages == []
+
+
+def test_a_page_that_takes_for_ever_is_left_out(tmp_path, settings, slow_poppler):
+    slow_poppler(2, 3, 6)
+    settings.render_timeout_s = 1.2
+    settings.render_fallback_s = 0
+    pdf = make_pdf(tmp_path / "stuck.pdf", [201, 202, 203, 204, 205, 206, 207])
+    document, left_on_disk = run(process_one(settings, pdf))
+    assert document.num_pages == 7
+    assert document.skipped_pages == [2, 3, 6]
+    # the other pages keep their numbers
+    assert [(r["page"], round(r["width"])) for r in document.regions] == [
+        (1, 201),
+        (4, 204),
+        (5, 205),
+        (7, 207),
+    ]
+    assert left_on_disk == []
+
+
+def test_pdfium_draws_the_pages_poppler_is_too_slow_for(tmp_path, settings, slow_poppler):
+    slow_poppler(1, 3)
+    settings.render_fallback_s = 1.2
+    pdf = make_pdf(tmp_path / "slow.pdf", [201, 202, 203, 204, 205])
+    document, left_on_disk = run(process_one(settings, pdf))
+    assert widths(document) == [201, 202, 203, 204, 205]
+    assert document.skipped_pages == []
+    assert left_on_disk == []
+
+
+def test_a_page_pdfium_cannot_draw_either_is_left_out(tmp_path, settings, slow_poppler, monkeypatch):
+    slow_poppler(2)
+    settings.render_fallback_s = 1.2
+    monkeypatch.setattr(render.sys, "executable", shutil.which("false"))
+    document, left_on_disk = run(process_one(settings, make_pdf(tmp_path / "slow.pdf", [201, 202, 203])))
+    assert widths(document) == [201, 203]
+    assert document.skipped_pages == [2]
+    assert left_on_disk == []
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "/MediaBox [0 0 400 600]",
+        "/MediaBox [0 0 400 600] /CropBox [50 100 300 500]",
+        "/MediaBox [0 0 400 600] /Rotate 90",
+        "/MediaBox [20 30 420.5 630.2] /CropBox [50 100 300 500] /Rotate 270",
+    ],
+)
+def test_pdfium_draws_the_same_page_as_poppler(tmp_path, page):
+    """Same size, and the same thing at the same place: the coordinates depend on it."""
+    content = "0 g 100 200 150 120 re f"
+    # without an xref table, which both tools then rebuild
+    pdf = tmp_path / "page.pdf"
+    pdf.write_text(
+        "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+        f"3 0 obj\n<< /Type /Page /Parent 2 0 R {page} /Resources << >> /Contents 4 0 R >>\nendobj\n"
+        f"4 0 obj\n<< /Length {len(content)} >>\nstream\n{content}\nendstream\nendobj\n"
+        "trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n"
+    )
+
+    async def both():
+        (tmp_path / "poppler").mkdir()
+        (tmp_path / "pdfium").mkdir()
+        files = await render.render_pages(pdf, 1, 1, 72, tmp_path / "poppler", 30)
+        assert await render._render_with_pdfium(pdf, 1, 72, tmp_path / "pdfium", 30)
+        return files[1], tmp_path / "pdfium" / "page-1.jpg"
+
+    expected, actual = (render.read_page(path) for path in run(both()))
+    assert actual.shape == expected.shape
+    boxes = []
+    for image in (expected, actual):
+        dark = np.argwhere(image.max(axis=2) < 128)
+        boxes.append([*dark.min(axis=0), *dark.max(axis=0)])
+    assert np.abs(np.subtract(*boxes)).max() <= 1
+
+
+def test_too_many_pages_that_take_for_ever(tmp_path, settings, slow_poppler):
+    slow_poppler(1, 3)
+    settings.render_timeout_s = 1.2
+    settings.render_fallback_s = 0
+    settings.max_skipped_pages = 1
+    with pytest.raises(render.RenderTimeout, match="the page 3 could not be rendered within 1.2 s"):
+        run(process_one(settings, make_pdf(tmp_path / "stuck.pdf", [200] * 4)))
+    # nothing to answer with, whatever may be skipped
+    settings.max_skipped_pages = 10
+    with pytest.raises(render.RenderTimeout, match="none of the 1 page"):
+        run(process_one(settings, make_pdf(tmp_path / "one.pdf", [200])))
 
 
 def test_a_document_that_waited_too_long_is_refused_and_loses_no_place(tmp_path, settings):

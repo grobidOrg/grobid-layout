@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from grobid_layout.api import create_app
+from grobid_layout.config import Settings
 from grobid_layout.engine import LayoutEngine, Overloaded
 
 from .conftest import PAGE_HEIGHT, FakeModel, make_pdf, needs_poppler
@@ -116,6 +117,18 @@ def test_unreadable_pdf(client):
 def test_too_many_pages(client, tmp_path):
     pdf = make_pdf(tmp_path / "long.pdf", [200] * 21)
     assert client.post("/process", files=upload(pdf)).status_code == 413
+
+
+def test_no_limit_of_size_by_default(tmp_path):
+    settings = Settings(tmp_dir=str(tmp_path))
+    settings.validate()
+    assert (settings.max_upload_mb, settings.max_pages) == (0, 0)
+    app = create_app(engine=LayoutEngine(settings, model=FakeModel()))
+    pdf = make_pdf(tmp_path / "long.pdf", [200] * 2100)
+    with TestClient(app) as client:
+        answer = client.post("/process", files=upload(pdf)).json()
+    assert answer["num_pages"] == 2100
+    assert answer["skipped_pages"] == []
 
 
 def test_too_large_an_upload(client):

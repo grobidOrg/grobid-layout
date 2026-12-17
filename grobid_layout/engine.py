@@ -79,6 +79,8 @@ class Document:
     labels: tuple[str, ...] | None = None
     #: what the model answered for each page, before any box is dropped: see raw_regions()
     raw_boxes: list[np.ndarray] = field(default_factory=list)
+    #: pages left out because they took too long to draw: they have no region
+    skipped_pages: list[int] = field(default_factory=list)
 
     def typed_areas(self) -> list[dict[str, Any]]:
         """The GROBID typed areas: one figure or table per caption, and the paratext."""
@@ -341,6 +343,14 @@ class LayoutEngine:
         work_dir = Path(tempfile.mkdtemp(prefix="layout-", dir=settings.tmp_dir or None))
         slots = asyncio.Semaphore(DOCUMENT_PARALLELISM)
         timings = {"render": 0.0}
+        skipped: list[int] = []
+
+        def skip(page: int) -> bool:
+            if len(skipped) >= settings.max_skipped_pages:
+                return False
+            logger.warning("Page %d not rendered within %g s: left out", page, settings.render_timeout_s)
+            skipped.append(page)
+            return True
 
         async def render_range(first: int, last: int) -> None:
             async with slots:
@@ -349,15 +359,22 @@ class LayoutEngine:
                 async with self._render_slots:
                     begin = time.perf_counter()
                     files = await render.render_pages(
-                        pdf, first, last, settings.dpi, directory, settings.render_timeout_s
+                        pdf,
+                        first,
+                        last,
+                        settings.dpi,
+                        directory,
+                        settings.render_timeout_s,
+                        settings.render_fallback_s,
+                        skip,
                     )
                     elapsed = time.perf_counter() - begin
                 timings["render"] += elapsed
                 metrics.STAGE_SECONDS.labels("render").observe(elapsed)
-                for index, file in enumerate(files, first - 1):
+                for number, file in files.items():
                     page = await loop.run_in_executor(self._cpu_pool, self._prepare, file)
                     future = loop.create_future()
-                    futures[index] = future
+                    futures[number - 1] = future
                     await self._queue.put(_PageJob(page, future, time.perf_counter()))
                     metrics.QUEUED_PAGES.inc()
 
@@ -367,7 +384,14 @@ class LayoutEngine:
         ]
         try:
             await _gather_or_cancel(tasks)
-            results = await asyncio.gather(*futures)
+            if len(skipped) == pages:
+                raise render.RenderTimeout(
+                    f"pdftoppm rendered none of the {pages} page(s), "
+                    f"given {settings.render_timeout_s:g} s for each"
+                )
+            await asyncio.gather(*(future for future in futures if future is not None))
+            nothing = np.zeros((0, 6), dtype=np.float32)
+            results = [(nothing, nothing) if future is None else future.result() for future in futures]
         finally:
             for task in tasks:
                 task.cancel()
@@ -387,6 +411,7 @@ class LayoutEngine:
             timings=timings,
             labels=tuple(self.model.config.labels),
             raw_boxes=[raw for _, raw in results],
+            skipped_pages=sorted(skipped),
         )
 
     def raw_regions(self, document: Document) -> list[dict[str, Any]]:

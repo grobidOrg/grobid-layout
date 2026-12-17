@@ -10,6 +10,8 @@ dependencies = [
     "numpy>=1.26",
     # OpenCV 4: the bicubic resize the model was evaluated with. OpenCV 5 is not checked yet.
     "opencv-python-headless>=4.10,<5",
+    # PDFium, for the pages that take poppler too long
+    "pypdfium2>=5,<6",
     "pyyaml>=6",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.34",

@@ -127,7 +127,7 @@ repository laid out in the same way.
 
 ```json
 {
-  "filename": "paper.pdf", "num_pages": 10, "num_elements": 22,
+  "filename": "paper.pdf", "num_pages": 10, "skipped_pages": [], "num_elements": 22,
   "processing_time_seconds": 1.482, "queue_time_seconds": 0.0, "throughput_pages_per_second": 6.75,
   "model": "PP-DocLayout-L", "device": "cpu",
   "elements": [{"page": 1, "x": 51, "y": 32, "width": 192, "height": 17, "type": "paratext"}]
@@ -135,6 +135,8 @@ repository laid out in the same way.
 ```
 
 Coordinates are in points, from the upper-left corner of the page; pages are numbered from 1.
+`skipped_pages` lists the pages that could not be drawn within `render_timeout_s` (a map or a
+plot of millions of lines): they have no element, and the rest of the document is as usual.
 
 Query parameters:
 
@@ -160,8 +162,9 @@ The three stages of the detection, and how to get each:
 | 2. After the score threshold, the removal of duplicates and the clipping to the page | `merge_captions=false&scores=true` | `elements` |
 | 3. Merged into the typed areas of GROBID | no parameter | `elements` |
 
-Errors: 400 not a PDF, 413 too large or too many pages, 422 a PDF poppler cannot render, 503 with
-`Retry-After` when too many documents are waiting, 504 when rendering timed out.
+Errors: 400 not a PDF, 413 beyond `max_upload_mb` or `max_pages`, 422 a PDF poppler cannot render, 503 with
+`Retry-After` when too many documents are waiting, 504 when more than `max_skipped_pages` pages
+took too long to render, or all of them.
 
 ### With GROBID
 
@@ -236,10 +239,15 @@ below come from.
   threads (8 cores: 2.9 pages/s as one inference of 8 threads, 6.1 as 8 inferences of 1), so the
   service runs one single-thread inference per physical core. On a GPU: 2 inferences at once
   per GPU, batches of up to 8 pages, every CPU on rendering.
-- **Bounded.** Uploads are streamed to disk and refused beyond `max_upload_mb`; documents are
+- **Any size.** Uploads are streamed to disk, whatever their size, and documents are
   rendered 16 pages at a time, so a 500-page thesis is never in memory at once; the page queue
   holds resized images (1.2 MB each). Measured: 1.4 GB of memory at most with 12 inferences on a
   CPU, flat over a run.
+- **Slow pages.** Poppler draws the pages, as it does for GROBID and did for the evaluation of
+  the models. A page that takes it more than `render_fallback_s` is drawn by PDFium instead. On
+  779 pages with tables marked by hand, the model finds them as well on the pages of either (F1
+  0.977 and 0.973 at IoU 0.5), but small boxes such as page numbers move a little; on 126 theses
+  PDFium took half the time (16 ms a page against 33).
 - **Queue first.** Beyond `max_inflight_docs`, documents wait in arrival order, up to
   `max_queued_docs` of them and `queue_timeout_s` each; only then does the service answer 503,
   with `Retry-After`. Measured with 48 clients sending 60 documents to a service limited to 4
@@ -262,7 +270,10 @@ them all. Zero means "according to the machine".
 | `max_inflight_docs` | from the above | documents processed at once |
 | `max_queued_docs` | 1000 | documents waiting before a 503 |
 | `queue_timeout_s` | 600 | longest wait of a document before a 503 |
-| `max_upload_mb`, `max_pages` | 200, 2000 | limits of a document |
+| `max_upload_mb`, `max_pages` | 0, 0: no limit | largest request and longest document, for a service open to others (413 beyond). An upload takes up to twice its size in temporary files |
+| `render_fallback_s` | 30 | seconds poppler has to draw a page before PDFium does it instead; 0 for never |
+| `render_timeout_s` | 600 | longest time to render a page |
+| `max_skipped_pages` | 10 | pages over that time a document may have, left out of the answer; 0 refuses the document (504) |
 | `processes` | 1 | server processes, each with its own model (on every GPU); the machine is divided between them |
 | `dpi`, `threshold` | 72, model's (0.5) | what the model was evaluated with: changing them changes the boxes |
 

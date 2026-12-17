@@ -74,9 +74,19 @@ class Settings:
         600.0, "longest wait of a document for its turn, in seconds, before a 503"
     )
     render_chunk_pages: int = _setting(16, "pages rendered by one pdftoppm call")
-    render_timeout_s: float = _setting(120.0, "time given to one pdftoppm call, in seconds")
-    max_upload_mb: int = _setting(200, "largest request body, in MiB")
-    max_pages: int = _setting(2000, "most pages of a document, 0 for no limit")
+    render_fallback_s: float = _setting(
+        30.0,
+        "seconds poppler is given to render a page before PDFium, faster on dense drawings, does "
+        "it instead; 0 for never",
+    )
+    render_timeout_s: float = _setting(600.0, "time given to the rendering of one page, in seconds")
+    max_skipped_pages: int = _setting(
+        10,
+        "pages of a document that may be left out for taking longer than render_timeout_s; one "
+        "more and the document is refused (504). 0 refuses it at the first one",
+    )
+    max_upload_mb: int = _setting(0, "largest request body, in MiB, 0 for no limit")
+    max_pages: int = _setting(0, "most pages of a document, 0 for no limit")
     max_batch_files: int = _setting(64, "most files of a /batch request")
 
     # -- server
@@ -127,13 +137,14 @@ class Settings:
             "max_inflight_docs",
             "page_queue_size",
             "max_pages",
+            "max_skipped_pages",
+            "max_upload_mb",
         ):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} must be 0 or more, got {getattr(self, name)}")
         for name in (
             "dpi",
             "render_chunk_pages",
-            "max_upload_mb",
             "max_batch_files",
             "processes",
             "port",
