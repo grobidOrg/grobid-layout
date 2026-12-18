@@ -53,6 +53,17 @@ def local_directory(settings: Settings) -> Path | None:
     return None
 
 
+def available_models(settings: Settings) -> list[str]:
+    """The models found on this machine, where the service looks for them: the subdirectories
+    of the model directory of the settings, or of the cache. To run another one of them, the
+    service is started with its name (--model)."""
+    root = Path(settings.model_dir).expanduser() if settings.model_dir else cache_dir() / "models"
+    try:
+        return sorted(entry.name for entry in root.iterdir() if has_model(entry))
+    except OSError:
+        return []
+
+
 def repository(settings: Settings) -> tuple[str, str | None]:
     """Hugging Face repository and revision the model is downloaded from."""
     if settings.model_repo:

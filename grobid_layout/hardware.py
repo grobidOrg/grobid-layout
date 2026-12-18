@@ -6,9 +6,14 @@ import logging
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +137,74 @@ def nvidia_gpu_count(devices: Path = Path("/dev"), cuda_visible_devices: str | N
 def nvidia_gpu_visible(devices: Path = Path("/dev"), cuda_visible_devices: str | None = None) -> bool:
     """Whether an NVIDIA GPU is given to this process, see nvidia_gpu_count."""
     return nvidia_gpu_count(devices, cuda_visible_devices) > 0
+
+
+_GPU_FIELDS = {
+    "index": "index",
+    "name": "name",
+    "memory.total": "memory_total_mb",
+    "memory.used": "memory_used_mb",
+    "utilization.gpu": "utilization_percent",
+    "temperature.gpu": "temperature_celsius",
+}
+
+
+def nvidia_gpus(nvidia_smi: str = "nvidia-smi", timeout: float = 5.0) -> list[dict[str, Any]]:
+    """The NVIDIA GPUs as nvidia-smi shows them to this process, with their memory and their
+    load now: [{index, name, memory_total_mb, memory_used_mb, utilization_percent,
+    temperature_celsius}], a value it does not give being None. Empty without nvidia-smi, or
+    when it fails.
+
+    The numbers are those of nvidia-smi, in the order of the PCI bus: CUDA has its own, which
+    differ when the GPUs are not all the same, or when CUDA_VISIBLE_DEVICES picks some."""
+    if shutil.which(nvidia_smi) is None:
+        return []
+    command = [nvidia_smi, f"--query-gpu={','.join(_GPU_FIELDS)}", "--format=csv,noheader,nounits"]
+    try:
+        out = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.debug("nvidia-smi failed: %s", e)
+        return []
+    if out.returncode != 0:
+        logger.debug("nvidia-smi failed: %s", (out.stderr or out.stdout).strip())
+        return []
+    gpus = []
+    for line in out.stdout.splitlines():
+        values = [value.strip() for value in line.split(",")]
+        if len(values) != len(_GPU_FIELDS):
+            continue
+        gpu: dict[str, Any] = {}
+        for key, value in zip(_GPU_FIELDS.values(), values):
+            gpu[key] = value if key == "name" else _int_or_none(value)
+        gpus.append(gpu)
+    return gpus
+
+
+def _int_or_none(value: str) -> int | None:
+    try:
+        return int(float(value))
+    except ValueError:  # "[N/A]", "[Not Supported]"
+        return None
+
+
+class GpuWatch:
+    """nvidia_gpus(), asked again only when the last answer is older than max_age seconds:
+    a status page that is read every second does not start nvidia-smi every second."""
+
+    def __init__(self, max_age: float = 5.0, read: Callable[[], list[dict[str, Any]]] | None = None):
+        self.max_age = max_age
+        self._read = read
+        self._lock = threading.Lock()
+        self._gpus: list[dict[str, Any]] = []
+        self._read_at: float | None = None
+
+    def gpus(self) -> list[dict[str, Any]]:
+        with self._lock:
+            now = time.monotonic()
+            if self._read_at is None or now - self._read_at > self.max_age:
+                self._gpus = (self._read or nvidia_gpus)()
+                self._read_at = time.monotonic()
+            return [dict(gpu) for gpu in self._gpus]
 
 
 def split_device(device: str | None) -> tuple[str, list[int]]:

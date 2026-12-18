@@ -137,3 +137,64 @@ def test_one_gpu_per_session():
     for wrong in ("cuda:", "cuda:a", "cuda:0;1", "cuda0", "cpu:0"):
         with pytest.raises(hardware.DeviceError, match="Unknown device"):
             hardware.select_providers(wrong, WITH_CUDA, True)
+
+
+def fake_nvidia_smi(directory, body: str):
+    """An executable that answers as nvidia-smi does, or fails."""
+    tool = directory / "nvidia-smi"
+    tool.write_text("#!/bin/sh\n" + body)
+    tool.chmod(0o755)
+    return str(tool)
+
+
+def test_the_gpus_nvidia_smi_shows(tmp_path):
+    tool = fake_nvidia_smi(
+        tmp_path,
+        "cat <<'END'\n"
+        "0, Tesla V100-SXM2-16GB, 16384, 1021, 37, 52\n"
+        "1, NVIDIA RTX A6000, 49140, 3, [N/A], [Not Supported]\n"
+        "END\n",
+    )
+    assert hardware.nvidia_gpus(tool) == [
+        {
+            "index": 0,
+            "name": "Tesla V100-SXM2-16GB",
+            "memory_total_mb": 16384,
+            "memory_used_mb": 1021,
+            "utilization_percent": 37,
+            "temperature_celsius": 52,
+        },
+        {
+            "index": 1,
+            "name": "NVIDIA RTX A6000",
+            "memory_total_mb": 49140,
+            "memory_used_mb": 3,
+            "utilization_percent": None,
+            "temperature_celsius": None,
+        },
+    ]
+
+
+def test_no_gpus_without_nvidia_smi_or_when_it_fails(tmp_path):
+    assert hardware.nvidia_gpus(str(tmp_path / "nvidia-smi")) == []
+    failing = fake_nvidia_smi(tmp_path, "echo 'NVIDIA-SMI has failed' >&2\nexit 9\n")
+    assert hardware.nvidia_gpus(failing) == []
+    slow = fake_nvidia_smi(tmp_path, "sleep 5\n")
+    assert hardware.nvidia_gpus(slow, timeout=0.2) == []
+
+
+def test_the_gpus_are_not_read_at_every_call():
+    calls = []
+
+    def read():
+        calls.append(1)
+        return [{"index": 0, "name": "T4"}]
+
+    watch = hardware.GpuWatch(max_age=60, read=read)
+    first = watch.gpus()
+    first[0]["name"] = "changed by the caller"
+    assert watch.gpus() == [{"index": 0, "name": "T4"}]
+    assert len(calls) == 1
+    watch.max_age = 0
+    watch.gpus()
+    assert len(calls) == 2

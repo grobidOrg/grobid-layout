@@ -40,3 +40,22 @@ def test_the_cache_is_used_when_nothing_is_named(tmp_path, monkeypatch):
         "org/name",
         "abc",
     )
+
+
+def test_available_models(tmp_path, monkeypatch):
+    for name in ("PP-DocLayoutV3", "PP-DocLayout-L"):
+        (tmp_path / name).mkdir()
+        for file in model_store.MODEL_FILES:
+            (tmp_path / name / file).write_bytes(b"")
+    (tmp_path / "half").mkdir()
+    (tmp_path / "half" / model_store.MODEL_FILES[0]).write_bytes(b"")
+    assert model_store.available_models(Settings(model_dir=str(tmp_path))) == [
+        "PP-DocLayout-L",
+        "PP-DocLayoutV3",
+    ]
+    # without a model directory: those of the cache
+    monkeypatch.setenv("GROBID_LAYOUT_CACHE", str(tmp_path / "cache"))
+    assert model_store.available_models(Settings()) == []
+    (tmp_path / "cache" / "models").mkdir(parents=True)
+    (tmp_path / "PP-DocLayout-L").rename(tmp_path / "cache" / "models" / "PP-DocLayout-L")
+    assert model_store.available_models(Settings()) == ["PP-DocLayout-L"]

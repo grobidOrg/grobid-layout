@@ -28,6 +28,7 @@ import logging
 import math
 import shutil
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -135,6 +136,13 @@ class LayoutEngine:
         self._in_flight = 0
         self._idle = 0
         self._spread = True
+        #: version of poppler, and seconds the service took to start, model included
+        self.poppler: str | None = None
+        self.start_seconds: float | None = None
+        # what went through since the start, for activity()
+        self._counts = {"documents": 0, "documents_failed": 0, "pages_skipped": 0}
+        self._device_pages: list[int] = []
+        self._count_lock = threading.Lock()
 
     # -- life cycle
 
@@ -143,7 +151,8 @@ class LayoutEngine:
             return
         settings = self.settings
         loop = asyncio.get_running_loop()
-        poppler = render.check_poppler()
+        begin = time.perf_counter()
+        poppler = self.poppler = render.check_poppler()
         cpus, cores = hardware.available_cpus(), hardware.physical_cores()
         if settings.cpu_cores:
             # told how many cores are its own: two threads a core at most for the rest
@@ -157,6 +166,7 @@ class LayoutEngine:
         tuning = self.tuning
         replicas = _replicas(self.model)
         self._devices = list(getattr(self.model, "device_names", None) or [self.model.device])
+        self._device_pages = [0] * len(self._devices)
         if tuning.inference_workers < replicas:
             logger.warning(
                 "%d inference(s) at a time for %d GPUs: %s will not be used. Leave inference_workers "
@@ -178,6 +188,7 @@ class LayoutEngine:
             for i in range(tuning.inference_workers)
         ]
         self.started = True
+        self.start_seconds = time.perf_counter() - begin
         logger.info(
             "Layout engine ready: %s on %s, %d CPU(s) (%d core(s)), %s, %s",
             self.model.config.name,
@@ -256,6 +267,19 @@ class LayoutEngine:
             "queued_pages": self._queue.qsize() if self._queue else 0,
         }
 
+    def activity(self) -> dict[str, Any]:
+        """What the service is doing now, and what it has done since it started."""
+        with self._count_lock:
+            pages = list(self._device_pages)
+        return {
+            "documents_in_flight": self._in_flight,
+            "documents_waiting": self._waiting,
+            "pages_queued": self._queue.qsize() if self._queue else 0,
+            **self._counts,
+            "pages": sum(pages),
+            "pages_by_device": dict(zip(self._devices, pages)),
+        }
+
     # -- documents
 
     async def process(self, pdf: Path) -> Document:
@@ -268,15 +292,21 @@ class LayoutEngine:
         if not self.started:
             raise NotReady("The layout engine is not started")
         arrived = time.perf_counter()
-        await self._admit()
-        admitted = time.perf_counter()
-        metrics.STAGE_SECONDS.labels("admission").observe(admitted - arrived)
-        metrics.IN_FLIGHT.inc()
         try:
-            document = await self._process(Path(pdf))
-        finally:
-            self._release()
-            metrics.IN_FLIGHT.dec()
+            await self._admit()
+            admitted = time.perf_counter()
+            metrics.STAGE_SECONDS.labels("admission").observe(admitted - arrived)
+            metrics.IN_FLIGHT.inc()
+            try:
+                document = await self._process(Path(pdf))
+            finally:
+                self._release()
+                metrics.IN_FLIGHT.dec()
+        except Exception:  # not the requests that were dropped: asyncio.CancelledError
+            self._counts["documents_failed"] += 1
+            raise
+        self._counts["documents"] += 1
+        self._counts["pages_skipped"] += len(document.skipped_pages)
         document.waited = admitted - arrived
         document.seconds = time.perf_counter() - admitted
         metrics.STAGE_SECONDS.labels("document").observe(document.seconds)
@@ -505,6 +535,8 @@ class LayoutEngine:
         metrics.BATCH_SIZE.observe(len(pages))
         metrics.PAGES.inc(len(pages))
         metrics.DEVICE_PAGES.labels(self._devices[replica]).inc(len(pages))
+        with self._count_lock:
+            self._device_pages[replica] += len(pages)
         return boxes
 
 

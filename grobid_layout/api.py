@@ -7,8 +7,10 @@ POST /process answers with what GROBID takes as `typedAreas`, under "elements": 
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
 import logging
 import os
+import platform
 import tempfile
 import time
 from contextlib import asynccontextmanager
@@ -19,7 +21,7 @@ from typing import Any
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
-from . import __version__, metrics
+from . import __version__, hardware, metrics, model_store
 from .config import Settings
 from .engine import Document, LayoutEngine, NotReady, Overloaded, TooManyPages
 from .hardware import DeviceError
@@ -98,6 +100,10 @@ def create_app(
     _configure_logging(settings.log_level)
     engine = engine or LayoutEngine(settings)
     started_at = time.time()
+    gpu_watch = hardware.GpuWatch()
+    versions = _versions()
+    # until the engine has started and says what it sized itself for
+    machine_cpus = (hardware.available_cpus(), hardware.physical_cores())
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -131,10 +137,27 @@ def create_app(
     if settings.max_upload_mb:
         app.add_middleware(MaxBodySize, max_bytes=settings.max_upload_mb << 20)
 
-    @app.get("/health", summary="Liveness", tags=["Status"])
+    @app.get("/health", summary="Liveness, and what the service runs on", tags=["Status"])
     async def health():
-        """200 as long as the server process is alive."""
-        return {"status": "ok", "uptime_seconds": round(time.time() - started_at, 2)}
+        """200 as long as the server process is alive, with the state of the service:
+        `status` is `ok` once the model is loaded, `loading` before, `failed` when it could not
+        be, with the `error`. Then the model and those that could be run instead, the GPUs and
+        the CPUs, the sizing and the limits in force, and what went through since the start.
+
+        With several server processes, the answer is that of the process that took the request."""
+        error = _startup_error(app)
+        status = "ok" if engine.started else "failed" if error else "loading"
+        answer: dict[str, Any] = {"status": status, "ready": engine.started}
+        if error:
+            answer["error"] = str(error)
+        answer["version"] = __version__
+        answer["uptime_seconds"] = round(time.time() - started_at, 2)
+        # nvidia-smi and the model directory are read aside: the server goes on meanwhile
+        gpus, models = await asyncio.gather(
+            asyncio.to_thread(gpu_watch.gpus), asyncio.to_thread(model_store.available_models, settings)
+        )
+        answer.update(_status(engine, settings, gpus, models, versions, machine_cpus))
+        return answer
 
     @app.get("/ready", summary="Readiness", tags=["Status"])
     async def ready():
@@ -252,13 +275,93 @@ async def _start(engine: LayoutEngine) -> None:
         raise
 
 
+def _versions() -> dict[str, str | None]:
+    """What the service is made of. The name of the ONNX Runtime package tells its build:
+    onnxruntime for the CPU (and Core ML), onnxruntime-gpu for CUDA."""
+    versions: dict[str, str | None] = {"python": platform.python_version(), "onnxruntime": None}
+    for package in ("onnxruntime-gpu", "onnxruntime"):
+        try:
+            versions["onnxruntime"] = f"{package} {importlib.metadata.version(package)}"
+            break
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    try:
+        versions["pdfium"] = f"pypdfium2 {importlib.metadata.version('pypdfium2')}"
+    except importlib.metadata.PackageNotFoundError:
+        versions["pdfium"] = None
+    return versions
+
+
+def _status(
+    engine: LayoutEngine,
+    settings: Settings,
+    gpus: list[dict[str, Any]],
+    models: list[str],
+    versions: dict[str, str | None],
+    machine_cpus: tuple[int, int],
+) -> dict[str, Any]:
+    """The part of /health that describes the service: see the README."""
+    info = engine.info()
+    model = engine.model if engine.started else None
+    loaded = info["model"] if model is not None else None
+    on_cuda = info["device"] == hardware.CUDA
+    return {
+        "model": {
+            "name": info["model"],
+            "loaded": model is not None,
+            "threshold": getattr(model, "threshold", None),
+            "labels": len(getattr(model.config, "labels", ())) if model is not None else None,
+            "directory": str(model.model_dir) if getattr(model, "model_dir", None) else None,
+            "load_seconds": round(engine.start_seconds, 2) if engine.start_seconds is not None else None,
+            # one model runs at a time: these are the names --model takes on this machine
+            "available": sorted(set(models) | ({loaded} if loaded else set())),
+        },
+        "hardware": {
+            "device": info["device"],
+            "devices": info["devices"],
+            "gpus_in_use": len(info["devices"]) if on_cuda else 0,
+            "gpus_visible": max(len(gpus), hardware.nvidia_gpu_count()),
+            "gpus": gpus,
+            "cpus": info["cpus"] or machine_cpus[0],
+            "physical_cores": info["physical_cores"] or machine_cpus[1],
+        },
+        "runtime": {
+            **versions,
+            "providers": info["providers"],
+            "poppler": engine.poppler,
+            "processes": settings.processes,
+            "pid": os.getpid(),
+        },
+        "sizing": info["tuning"],
+        "limits": {
+            "dpi": settings.dpi,
+            "max_upload_mb": settings.max_upload_mb,
+            "max_pages": settings.max_pages,
+            "max_batch_files": settings.max_batch_files,
+            "max_queued_docs": settings.max_queued_docs,
+            "queue_timeout_s": settings.queue_timeout_s,
+            "render_fallback_s": settings.render_fallback_s,
+            "render_timeout_s": settings.render_timeout_s,
+            "max_skipped_pages": settings.max_skipped_pages,
+        },
+        "activity": engine.activity(),
+    }
+
+
+def _startup_error(app: FastAPI) -> BaseException | None:
+    """What stopped the service from starting, if it could not."""
+    startup = app.state.startup
+    if startup is not None and startup.done() and not startup.cancelled():
+        return startup.exception()
+    return None
+
+
 def _check_ready(app: FastAPI) -> None:
     engine: LayoutEngine = app.state.engine
     if engine.started:
         return
-    startup = app.state.startup
-    if startup is not None and startup.done() and not startup.cancelled() and startup.exception():
-        error = startup.exception()
+    error = _startup_error(app)
+    if error:
         kind = "configuration" if isinstance(error, (ModelError, DeviceError, ValueError)) else "start"
         raise HTTPException(503, f"The service could not start ({kind}): {error}")
     raise HTTPException(503, "The model is not loaded yet", headers={"Retry-After": "5"})

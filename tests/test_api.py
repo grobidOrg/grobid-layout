@@ -42,6 +42,75 @@ def test_health_and_ready(client):
     assert ready["tuning"]["inference_workers"] >= 1
 
 
+def test_health_tells_what_the_service_runs_on(client, tmp_path):
+    health = client.get("/health").json()
+    assert health["status"] == "ok" and health["ready"] is True
+    assert "error" not in health
+    assert health["model"]["name"] == "fake-layout"
+    assert health["model"]["loaded"] is True
+    assert health["model"]["labels"] == 2
+    # with those of the cache of this machine, if it has some
+    assert "fake-layout" in health["model"]["available"]
+    assert health["hardware"]["device"] == "cpu"
+    assert health["hardware"]["devices"] == ["cpu"]
+    assert health["hardware"]["gpus_in_use"] == 0
+    assert health["hardware"]["cpus"] >= health["hardware"]["physical_cores"] >= 1
+    assert health["runtime"]["poppler"]
+    assert health["sizing"]["inference_workers"] >= 1
+    assert health["limits"]["max_pages"] == 20
+    assert health["limits"]["max_upload_mb"] == 1
+    assert health["activity"] == {
+        "documents_in_flight": 0,
+        "documents_waiting": 0,
+        "pages_queued": 0,
+        "documents": 0,
+        "documents_failed": 0,
+        "pages_skipped": 0,
+        "pages": 0,
+        "pages_by_device": {"cpu": 0},
+    }
+
+    assert client.post("/process", files=upload(make_pdf(tmp_path / "a.pdf", [400, 500]))).status_code == 200
+    # 21 pages, one more than the service takes
+    assert client.post("/process", files=upload(make_pdf(tmp_path / "b.pdf", [400] * 21))).status_code == 413
+    activity = client.get("/health").json()["activity"]
+    assert activity["documents"] == 1
+    assert activity["documents_failed"] == 1
+    assert activity["pages"] == 2
+    assert activity["pages_by_device"] == {"cpu": 2}
+
+
+def test_health_counts_the_gpus_and_lists_the_models(settings, tmp_path, monkeypatch):
+    models = tmp_path / "models"
+    for name in ("PP-DocLayout-L", "PP-DocLayout-S"):
+        (models / name).mkdir(parents=True)
+        for file in ("inference.onnx", "inference.yml"):
+            (models / name / file).write_bytes(b"")
+    (models / "not-a-model").mkdir()
+    settings.model_dir = str(models)
+    shown = [
+        {"index": 0, "name": "Tesla V100", "memory_total_mb": 16384, "memory_used_mb": 900,
+         "utilization_percent": 40, "temperature_celsius": 50},
+        {"index": 1, "name": "Tesla V100", "memory_total_mb": 16384, "memory_used_mb": 880,
+         "utilization_percent": 35, "temperature_celsius": None},
+    ]  # fmt: skip
+    monkeypatch.setattr("grobid_layout.hardware.nvidia_gpus", lambda: shown)
+    app = create_app(engine=LayoutEngine(settings, model=FakeModel(device="cuda", gpus=2)))
+    with TestClient(app) as client:
+        while client.get("/health").json()["status"] != "ok":
+            time.sleep(0.02)
+        health = client.get("/health").json()
+        assert health["hardware"]["devices"] == ["cuda:0", "cuda:1"]
+        assert health["hardware"]["gpus_in_use"] == 2
+        assert health["hardware"]["gpus_visible"] >= 2
+        assert health["hardware"]["gpus"] == shown
+        assert health["model"]["available"] == ["PP-DocLayout-L", "PP-DocLayout-S", "fake-layout"]
+        pdf = make_pdf(tmp_path / "paper.pdf", [400 + i for i in range(40)])
+        assert client.post("/process", files=upload(pdf)).status_code == 200
+        pages = client.get("/health").json()["activity"]["pages_by_device"]
+        assert set(pages) == {"cuda:0", "cuda:1"} and sum(pages.values()) == 40
+
+
 def test_process_answers_with_typed_areas_under_elements(client, tmp_path):
     """What grobid-client-python relies on: the PDF as the `file` part, a 200, and a JSON
     object with the array GROBID takes under "elements"."""
@@ -187,6 +256,7 @@ def test_a_document_sent_while_the_model_loads_waits_for_it(settings, tmp_path):
     with TestClient(app) as client:
         # not ready, as a load balancer or a health check must be told
         assert client.get("/ready").status_code == 503
+        assert client.get("/health").json()["status"] == "loading"
         response = client.post("/process", files=upload(pdf))
         assert response.status_code == 200, response.text
         assert response.json()["num_pages"] == 2
@@ -206,5 +276,11 @@ def test_not_ready_before_the_model_is_loaded(settings):
             assert time.time() < deadline
             time.sleep(0.02)
         assert client.get("/ready").status_code == 503
+        # alive, and telling why it is of no use
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "failed" and health.json()["ready"] is False
+        assert "no model here" in health.json()["error"]
+        assert health.json()["model"]["loaded"] is False
         response = client.post("/process", files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")})
         assert response.status_code == 503

@@ -118,7 +118,7 @@ repository laid out in the same way.
 |---|---|
 | `POST /process` | One PDF, as the multipart part `file`. |
 | `POST /batch` | Several PDFs, as parts named `files` (64 at most): `results`, `errors`, `summary`. |
-| `GET /health` | 200 as long as the process is alive. |
+| `GET /health` | 200 as long as the process is alive, with the state of the service: the model, the GPUs, the sizing, what went through. See [below](#health). |
 | `GET /ready` | 200 once the model is loaded, with the devices in use (`"devices": ["cuda:0", "cuda:1"]`) and the sizing in force; 503 before. |
 | `GET /metrics` | Prometheus: documents by outcome, pages (in all and per device), batch sizes, time per stage, queue depths. |
 | `GET /docs` | OpenAPI. |
@@ -165,6 +165,57 @@ The three stages of the detection, and how to get each:
 Errors: 400 not a PDF, 413 beyond `max_upload_mb` or `max_pages`, 422 a PDF poppler cannot render, 503 with
 `Retry-After` when too many documents are waiting, 504 when more than `max_skipped_pages` pages
 took too long to render, or all of them.
+
+### Health
+
+`GET /health` always answers 200 while the process is alive, in a few milliseconds, and says
+what the service is and does (shortened here):
+
+```json
+{
+  "status": "ok", "ready": true, "version": "0.1.0", "uptime_seconds": 512.4,
+  "model": {
+    "name": "PP-DocLayout-L", "loaded": true, "threshold": 0.5, "labels": 23,
+    "directory": "/model/PP-DocLayout-L", "load_seconds": 9.8,
+    "available": ["PP-DocLayout-L", "PP-DocLayout-M", "PP-DocLayout-S", "PP-DocLayoutV3", "PP-DocLayout_plus-L"]
+  },
+  "hardware": {
+    "device": "cuda", "devices": ["cuda:0", "cuda:1"], "gpus_in_use": 2, "gpus_visible": 2,
+    "gpus": [
+      {"index": 0, "name": "Tesla T4", "memory_total_mb": 15360, "memory_used_mb": 1210,
+       "utilization_percent": 64, "temperature_celsius": 52},
+      {"index": 1, "name": "Tesla T4", "memory_total_mb": 15360, "memory_used_mb": 1198,
+       "utilization_percent": 61, "temperature_celsius": 54}
+    ],
+    "cpus": 16, "physical_cores": 8
+  },
+  "runtime": {"python": "3.12.3", "onnxruntime": "onnxruntime-gpu 1.27.0", "pdfium": "pypdfium2 5.15.2",
+              "providers": ["CUDAExecutionProvider", "CPUExecutionProvider"],
+              "poppler": "pdftoppm version 24.02.0", "processes": 1, "pid": 7},
+  "sizing": {"inference_workers": 4, "max_batch_size": 8, "render_workers": 16, "max_inflight_docs": 64},
+  "limits": {"dpi": 72, "max_upload_mb": 0, "max_pages": 0, "render_timeout_s": 600.0, "max_skipped_pages": 10},
+  "activity": {
+    "documents_in_flight": 3, "documents_waiting": 0, "pages_queued": 12,
+    "documents": 1840, "documents_failed": 2, "pages_skipped": 1,
+    "pages": 41210, "pages_by_device": {"cuda:0": 20711, "cuda:1": 20499}
+  }
+}
+```
+
+- `status` is `loading` while the model loads, `ok` once it has, and `failed`, with the
+  `error`, when the service could not start. The HTTP status is 200 in the three cases: to
+  know whether documents can be sent, a load balancer asks `/ready`.
+- `model.available` are the models found on the machine, the five of the Docker image for
+  instance. The service runs one of them, `model.name`: to run another, start it with
+  `--model`.
+- `hardware.devices` is what the model runs on, and `gpus_in_use` how many GPUs that makes.
+  `gpus` is what `nvidia-smi` shows of each GPU of the machine or of the container, read again
+  every 5 seconds at most; it is empty without `nvidia-smi`. Its numbering is that of
+  `nvidia-smi`, which is not always that of `cuda:N`.
+- `activity` counts from the start of the process: `documents` went through,
+  `documents_failed` were refused or failed. `pages_by_device` shows whether every GPU gets
+  its share. With `--processes N`, the answer is that of the process that took the request;
+  `/metrics` adds them up.
 
 ### With GROBID
 
