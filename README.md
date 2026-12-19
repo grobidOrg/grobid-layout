@@ -258,11 +258,16 @@ A device asked for by name that cannot be used is an error, not a silent fall ba
   | Extra | Docker tag | GPUs | Driver | Holds |
   |---|---|---|---|---|
   | `gpu` | `latest-gpu` | Turing and later: T4, A10, A100, L4, H100, RTX 20 and up | 580 or later | CUDA 13, current ONNX Runtime and cuDNN |
-  | `gpu-cuda12` | `latest-gpu-cuda12` | the same up to Hopper, and **Volta: V100** | 525 or later | CUDA 12.9, ONNX Runtime 1.26, cuDNN 9.10 |
+  | `gpu-cuda12` | `latest-gpu-cuda12` | the same up to Hopper, and those before Turing: **V100** (Volta), GTX 10 and P100 (Pascal) | 525 or later | CUDA 12.9, ONNX Runtime 1.26, cuDNN 9.10 |
 
-  CUDA 13 and cuDNN 9.11 dropped the V100, and ONNX Runtime 1.26 is the last on PyPI for CUDA
-  12: `gpu-cuda12` stays at these versions. It was tested on a T4; on a V100 it has **not been
-  run yet** (its libraries do hold the code for it).
+  CUDA 13 and cuDNN 9.11 dropped the GPUs before Turing, and ONNX Runtime 1.26 is the last on
+  PyPI for CUDA 12: `gpu-cuda12` stays at these versions. It was tested on a T4, and on a GTX
+  1080 Ti it loads the model and warms up on the GPU; on a V100 it has **not been run yet**
+  (its libraries do hold the code for it).
+
+  On a GPU its build does not take, the CUDA 13 one on a GTX 1080 Ti for instance, the
+  service says so in its log, in `/ready` and in `/health`: *the GPU is too old for the CUDA of
+  this ONNX Runtime*. With the device `cuda` it does not start; with `auto` it runs on the CPU.
 - **Several GPUs**: one process uses them all. Each GPU gets its own session, with its copy of
   the model and its 2 inferences, and all of them take pages from the same queue, so a GPU
   that is free takes the next pages. The GPUs are counted from the device nodes
@@ -379,7 +384,7 @@ docker run --rm -p 8080:8080 --gpus all lfoppiano/grobid-layout:latest-gpu-cuda1
 |---|---|---|
 | `lfoppiano/grobid-layout:latest` | CPU | amd64, arm64 (Apple Silicon included) |
 | `lfoppiano/grobid-layout:latest-gpu` | NVIDIA GPUs from Turing (T4) on, driver 580 or later; the CPU when there is none | amd64 |
-| `lfoppiano/grobid-layout:latest-gpu-cuda12` | V100, and drivers before 580 (525 or later); the CPU when there is none | amd64 |
+| `lfoppiano/grobid-layout:latest-gpu-cuda12` | GPUs before Turing (V100, GTX 10), and drivers before 580 (525 or later); the CPU when there is none | amd64 |
 
 The images are on [Docker Hub](https://hub.docker.com/r/lfoppiano/grobid-layout). `latest`
 follows `main`; a release `v1.2.3` gives `1.2.3`, `1.2.3-gpu` and `1.2.3-gpu-cuda12`. The service is at

@@ -303,5 +303,27 @@ def select_providers(
     return CPU, [CPU_PROVIDER]
 
 
+# What CUDA answers on a GPU its libraries have no code for: cuBLAS and cuDNN when they start,
+# the others at their first kernel
+_GPU_TOO_OLD = re.compile(
+    r"architectural feature absent|ARCH_MISMATCH|no kernel image is available", re.IGNORECASE
+)
+
+
+def cuda_failure(error: object) -> str:
+    """Why CUDA could not start, in a few words, out of what ONNX Runtime says, which is a
+    page of C++ with the reason at its end."""
+    text = " ".join(str(error).split())
+    if _GPU_TOO_OLD.search(text):
+        return (
+            "the GPU is too old for the CUDA of this ONNX Runtime. The CUDA 13 build (the gpu "
+            "extra, the Docker image latest-gpu) takes the GPUs from Turing on: T4, RTX 20 and "
+            "later. A GTX 10, a P100 or a V100 needs the CUDA 12 build: pip install "
+            '"grobid-layout[gpu-cuda12]", or the Docker image latest-gpu-cuda12'
+        )
+    # the end of the message is what failed: "CUBLAS failure 8: ... ; GPU=0 ; ... ; expr=...;"
+    return text if len(text) <= 400 else "..." + text[-400:]
+
+
 def provider_names(providers: list) -> list[str]:
     return [p if isinstance(p, str) else p[0] for p in providers]

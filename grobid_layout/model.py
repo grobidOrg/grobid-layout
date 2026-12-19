@@ -292,13 +292,27 @@ class LayoutModel:
         # Several inferences run at once: a thread spinning while it waits for work takes a
         # core from another inference
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        wanted = hardware.provider_names(providers)[0]
+        automatic = hardware.split_device(device)[0] == hardware.AUTO and not raw_providers
         try:
             session = ort.InferenceSession(str(onnx_file), sess_options=options, providers=providers)
         except Exception as e:
-            raise ModelError(f"Could not load the layout model {onnx_file} in ONNX Runtime: {e}") from e
+            if wanted != hardware.CUDA_PROVIDER:
+                raise ModelError(f"Could not load the layout model {onnx_file} in ONNX Runtime: {e}") from e
+            # CUDA does not start: a GPU its libraries do not take, a driver too old for them
+            reason = f"ONNX Runtime could not use the GPU {gpu}: {hardware.cuda_failure(e)}"
+            if not (automatic and fall_back):
+                raise hardware.DeviceError(reason) from e
+            logger.warning("%s. Layout detection runs on the CPU", reason)
+            try:
+                session = ort.InferenceSession(
+                    str(onnx_file), sess_options=options, providers=[hardware.CPU_PROVIDER]
+                )
+            except Exception as e:
+                raise ModelError(f"Could not load the layout model {onnx_file} in ONNX Runtime: {e}") from e
+            return session, hardware.CPU
 
         actual = session.get_providers()
-        wanted = hardware.provider_names(providers)[0]
         if wanted not in actual:
             # ONNX Runtime falls back to the CPU with a warning when a provider cannot start
             message = (
@@ -308,7 +322,6 @@ class LayoutModel:
                 "a V100, or a driver before 580, needs the CUDA 12 build "
                 '(pip install "grobid-layout[gpu-cuda12]", or the Docker image latest-gpu-cuda12)'
             )
-            automatic = hardware.split_device(device)[0] == hardware.AUTO and not raw_providers
             if automatic and fall_back:
                 logger.warning("%s. Layout detection runs on the CPU", message)
                 resolved = hardware.CPU

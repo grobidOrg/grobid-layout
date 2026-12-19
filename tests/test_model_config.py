@@ -6,7 +6,7 @@ import cv2
 import pytest
 import yaml
 
-from grobid_layout import model
+from grobid_layout import hardware, model
 
 # the Preprocess section of PP-DocLayout-L's inference.yml (PaddleX 3.4)
 PP_DOCLAYOUT_L = yaml.safe_load(
@@ -99,3 +99,58 @@ def test_missing_onnx_model_explains_how_to_get_it(tmp_path):
     (tmp_path / "inference.yml").write_text("label_list: [text]\n")
     with pytest.raises(model.ModelError, match="fetch-model"):
         model.LayoutModel(tmp_path, device="cpu")
+
+
+class FakeSession:
+    def __init__(self, providers):
+        self.providers = providers
+
+    def get_providers(self):
+        return self.providers
+
+
+@pytest.fixture
+def old_gpu(monkeypatch):
+    """A machine whose GPU the CUDA of ONNX Runtime does not take: a session on it fails as
+    one did on a GTX 1080 Ti with CUDA 13. Gives the providers of the sessions asked for."""
+    ort = pytest.importorskip("onnxruntime")
+    asked = []
+
+    def session(path, sess_options=None, providers=None):
+        names = hardware.provider_names(providers)
+        asked.append(names)
+        if names[0] == hardware.CUDA_PROVIDER:
+            raise RuntimeError(
+                "[ONNXRuntimeError] : 1 : FAIL : onnxruntime::CudaCall(...) CUBLAS failure 8: the function "
+                "requires an architectural feature absent from the device ; GPU=0 ; expr=cublasCreate();"
+            )
+        return FakeSession(names)
+
+    monkeypatch.setattr(ort, "InferenceSession", session)
+    monkeypatch.setattr(
+        ort, "get_available_providers", lambda: [hardware.CUDA_PROVIDER, hardware.CPU_PROVIDER]
+    )
+    monkeypatch.setattr(hardware, "nvidia_gpu_visible", lambda *a, **k: True)
+    return asked
+
+
+def test_cuda_on_a_gpu_too_old_is_an_error_that_says_so(old_gpu):
+    with pytest.raises(hardware.DeviceError, match="GPU 0: the GPU is too old.*latest-gpu-cuda12") as error:
+        model.LayoutModel._create_session("inference.onnx", "cuda", None, 1, None)
+    assert "CudaCall" not in str(error.value)
+
+
+def test_auto_on_a_gpu_too_old_takes_the_cpu(old_gpu, caplog):
+    with caplog.at_level("WARNING"):
+        session, device = model.LayoutModel._create_session("inference.onnx", "auto", None, 1, None)
+    assert device == hardware.CPU
+    assert session.get_providers() == [hardware.CPU_PROVIDER]
+    assert old_gpu == [[hardware.CUDA_PROVIDER, hardware.CPU_PROVIDER], [hardware.CPU_PROVIDER]]
+    assert "too old" in caplog.text and "runs on the CPU" in caplog.text
+
+
+def test_auto_does_not_fall_back_for_the_other_gpus(old_gpu):
+    """The sessions of the GPUs after the first: one that cannot be used is left out, not
+    replaced by a second session on the CPU."""
+    with pytest.raises(hardware.DeviceError, match="too old"):
+        model.LayoutModel._create_session("inference.onnx", "auto", None, 1, None, gpu=1, fall_back=False)

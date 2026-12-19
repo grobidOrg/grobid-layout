@@ -198,3 +198,31 @@ def test_the_gpus_are_not_read_at_every_call():
     watch.max_age = 0
     watch.gpus()
     assert len(calls) == 2
+
+
+# what ONNX Runtime 1.27 (CUDA 13) answered on a GTX 1080 Ti, shortened in its middle
+TOO_OLD = (
+    "[ONNXRuntimeError] : 1 : FAIL : Exception during initialization: "
+    "/onnxruntime_src/onnxruntime/core/providers/cuda/cuda_call.cc:154 std::conditional_t<THRW, void, "
+    "onnxruntime::common::Status> onnxruntime::CudaCall(ERRTYPE, const char*, const char*, SUCCTYPE, "
+    "const char*, const char*, int) [with ERRTYPE = cublasStatus_t; bool THRW = true] "
+    "CUBLAS failure 8: the function requires an architectural feature absent from the device ; GPU=0 ; "
+    "hostname=a012bb3b120a ; file=/onnxruntime_src/onnxruntime/core/providers/cuda/"
+    "cuda_execution_provider.cc ; line=266 ; expr=cublasCreate(&cublas_handle_); \n\n"
+)
+
+
+def test_a_gpu_too_old_for_cuda_is_told_in_plain_words():
+    reason = hardware.cuda_failure(RuntimeError(TOO_OLD))
+    assert reason.startswith("the GPU is too old")
+    assert "latest-gpu-cuda12" in reason and "gpu-cuda12]" in reason
+    assert "conditional_t" not in reason
+    assert "too old" in hardware.cuda_failure("CUDA error: no kernel image is available for execution")
+
+
+def test_another_cuda_failure_keeps_its_end():
+    other = "x" * 2000 + " CUDA failure 2: out of memory ; GPU=1 ; expr=cudaMalloc();"
+    reason = hardware.cuda_failure(other)
+    assert reason.endswith("CUDA failure 2: out of memory ; GPU=1 ; expr=cudaMalloc();")
+    assert len(reason) <= 403
+    assert hardware.cuda_failure("short") == "short"
