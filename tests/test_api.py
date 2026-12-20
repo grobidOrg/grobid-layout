@@ -284,3 +284,43 @@ def test_not_ready_before_the_model_is_loaded(settings):
         assert health.json()["model"]["loaded"] is False
         response = client.post("/process", files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")})
         assert response.status_code == 503
+
+
+def test_the_page_of_the_service(client):
+    home = client.get("/", follow_redirects=False)
+    # relative, for a service behind a proxy that gives it a prefix
+    assert home.status_code in (302, 307) and home.headers["location"] == "ui/"
+    page = client.get("/ui/")
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    assert 'src="viewer.js"' in page.text
+    # asked again at each visit: no page of the version before after an upgrade
+    assert page.headers["cache-control"] == "no-cache"
+    script = client.get("/ui/viewer.js")
+    assert script.status_code == 200 and "javascript" in script.headers["content-type"]
+    assert client.get("/ui/viewer.css").status_code == 200
+    assert client.get("/ui/nothing.js").status_code == 404
+
+
+def test_the_page_has_the_files_it_asks_for(client):
+    """Every file the page and its script name is served: the PDF viewer among them, which a
+    browser refuses when it does not come as JavaScript."""
+    import re
+
+    from grobid_layout.api import WEB_DIR
+
+    page = (WEB_DIR / "index.html").read_text()
+    script = (WEB_DIR / "viewer.js").read_text()
+    named = set(re.findall(r'(?:href|src)="((?!\.\./)[^"#]+)"', page))
+    named |= {"vendor/pdfjs/" + name for name in re.findall(r'VENDOR \+ "([^"]+)"', script)}
+    named |= set(re.findall(r'from "\./([^"]+)"', script))
+    assert {"viewer.css", "viewer.js", "vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs"} <= named
+    for name in sorted(named):
+        if name.endswith("/"):
+            assert any((WEB_DIR / name).iterdir()), name
+            continue
+        response = client.get(f"/ui/{name}")
+        assert response.status_code == 200, name
+        if name.endswith((".js", ".mjs")):
+            assert "javascript" in response.headers["content-type"], name
+    # what the script asks of the service
+    assert "${SERVICE}process" in script and "${SERVICE}health" in script

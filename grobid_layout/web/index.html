@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GROBID layout detection</title>
+  <link rel="stylesheet" href="viewer.css">
+  <style id="hidden-types"></style>
+</head>
+<body>
+  <header class="top">
+    <h1>GROBID layout detection</h1>
+    <span id="service" class="service" title="State of the service">…</span>
+    <nav>
+      <a href="../docs">API</a>
+      <a href="../health">Health</a>
+    </nav>
+  </header>
+
+  <section id="drop" class="drop" role="button" tabindex="0"
+           aria-label="Drop PDF files here, or press Enter to choose them">
+    <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+    <strong>Drop PDF files here</strong>
+    <span>or a folder of them, or click to choose</span>
+    <span id="drop-note" class="drop-note" role="status"></span>
+  </section>
+
+  <main class="work">
+    <aside class="documents" aria-label="Documents">
+      <div class="panel-head">
+        <h2>Documents</h2>
+        <button id="clear" type="button" class="link" hidden>Remove all</button>
+      </div>
+      <p id="summary" class="summary">None yet.</p>
+      <ul id="documents" class="document-list"></ul>
+    </aside>
+
+    <section class="viewer" aria-label="Document">
+      <div class="toolbar">
+        <span id="title" class="title"></span>
+        <span class="group">
+          <button id="previous-page" type="button" title="Previous page" aria-label="Previous page">‹</button>
+          <input id="page-number" type="number" min="1" value="1" aria-label="Page">
+          <span id="page-count" class="muted">/ 0</span>
+          <button id="next-page" type="button" title="Next page" aria-label="Next page">›</button>
+        </span>
+        <span class="group">
+          <button id="previous-boxes" type="button" title="Previous page with boxes shown">◂ boxes</button>
+          <button id="next-boxes" type="button" title="Next page with boxes shown">boxes ▸</button>
+        </span>
+        <span class="group">
+          <button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+          <span id="zoom-level" class="muted zoom-level">100%</span>
+          <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+          <button id="zoom-page" type="button" title="A whole page in sight" aria-pressed="true">Page</button>
+          <button id="zoom-width" type="button" title="The page as wide as there is room" aria-pressed="false">Width</button>
+        </span>
+      </div>
+      <div id="status" class="status" role="status" hidden></div>
+      <div id="pages" class="pages" tabindex="0">
+        <p class="empty">Drop PDF files above. Each one is sent to this service, and the areas it finds
+          are drawn on the pages: figures and tables with their captions, running headers, footers and
+          page numbers.</p>
+      </div>
+    </section>
+
+    <aside class="types" aria-label="What is shown">
+      <div class="panel-head">
+        <h2>Show</h2>
+        <span><button id="types-all" type="button" class="link">all</button>
+          <button id="types-none" type="button" class="link">none</button></span>
+      </div>
+      <ul id="types" class="type-list"></ul>
+      <label class="option"><input id="tags" type="checkbox" checked> Names on the boxes</label>
+
+      <div class="panel-head"><h2>Document</h2></div>
+      <dl id="details" class="details"></dl>
+    </aside>
+  </main>
+
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>

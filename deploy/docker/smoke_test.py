@@ -127,6 +127,17 @@ def main() -> int:
     print(f"typed areas: {json.dumps(areas['elements'])}", flush=True)
     if areas["num_pages"] != 2 or not isinstance(areas["elements"], list):
         raise SystemExit(f"Unexpected answer: {json.dumps(areas)[:500]}")
+
+    # the page of the service and the PDF viewer it needs: files of the package, not Python
+    for path in ("/ui/", "/ui/viewer.js", "/ui/vendor/pdfjs/pdf.worker.min.mjs"):
+        try:
+            with urllib.request.urlopen(f"{url}{path}", timeout=args.timeout) as response:
+                size = len(response.read())
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"{path} answered {e.code}: the page is not in this installation") from e
+        if not size:
+            raise SystemExit(f"{path} is empty")
+    print("page: /ui/ is served")
     print("ok")
     return 0
 

@@ -136,7 +136,12 @@ def _image() -> modal.Image:
     # a container sees the cores of its host, and may use more than it asked for at a price:
     # the service is sized for what was asked
     env.setdefault(PREFIX + "CPU_CORES", str(max(1, int(OPTIONS["cpu"]))))
-    return image.env(env).add_local_python_source("grobid_layout")
+    return (
+        image.env(env)
+        .add_local_python_source("grobid_layout")
+        # the page of the service: add_local_python_source takes the Python files only
+        .add_local_dir(REPO / "grobid_layout" / "web", "/root/grobid_layout/web")
+    )
 
 
 app = modal.App(APP_NAME)

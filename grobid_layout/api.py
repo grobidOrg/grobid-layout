@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from . import __version__, hardware, metrics, model_store
 from .config import Settings
@@ -29,6 +30,9 @@ from .model import ModelError
 from .render import RenderError, RenderTimeout
 
 logger = logging.getLogger(__name__)
+
+#: the page of the service, where PDFs are dropped and their areas shown on the pages
+WEB_DIR = Path(__file__).with_name("web")
 
 _COPY_CHUNK = 1 << 20
 # A PDF starts with "%PDF-", possibly after a few bytes of something else
@@ -41,6 +45,16 @@ class FilterMode(StrEnum):
     display = "display"
     paratext = "paratext"
     grobid = "grobid"
+
+
+class _WebFiles(StaticFiles):
+    """The files of the page. A browser asks whether its copy is still the one before it uses
+    it: after an upgrade of the service nobody runs the page of the version before."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.setdefault("Cache-Control", "no-cache")
+        return response
 
 
 class MaxBodySize:
@@ -249,6 +263,16 @@ def create_app(
         }
         return await asyncio.to_thread(JSONResponse, answer) if raw else answer
 
+    if (WEB_DIR / "index.html").is_file():
+
+        @app.get("/", include_in_schema=False)
+        async def home():
+            # relative: the service may be behind a proxy that gives it a prefix
+            return RedirectResponse("ui/")
+
+        app.mount("/ui", _WebFiles(directory=WEB_DIR, html=True), name="ui")
+    else:
+        logger.warning("No page at /ui: %s is missing from this installation", WEB_DIR)
     return app
 
 

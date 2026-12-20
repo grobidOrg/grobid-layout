@@ -25,6 +25,8 @@ docker run --rm -p 8080:8080 lfoppiano/grobid-layout
 curl -F file=@paper.pdf http://localhost:8080/process
 ```
 
+Or open http://localhost:8080 in a browser and drop PDF files on [the page](#the-page).
+
 From the sources, the requirements are Python 3.11 or later and
 [poppler](https://poppler.freedesktop.org/) (`pdftoppm`, `pdfinfo`):
 `apt install poppler-utils fonts-urw-base35 poppler-data` or `brew install poppler`. The fonts
@@ -116,6 +118,7 @@ repository laid out in the same way.
 
 | | |
 |---|---|
+| `GET /` | [The page](#the-page): drop PDF files, see the areas on their pages. |
 | `POST /process` | One PDF, as the multipart part `file`. |
 | `POST /batch` | Several PDFs, as parts named `files` (64 at most): `results`, `errors`, `summary`. |
 | `GET /health` | 200 as long as the process is alive, with the state of the service: the model, the GPUs, the sizing, what went through. See [below](#health). |
@@ -165,6 +168,24 @@ The three stages of the detection, and how to get each:
 Errors: 400 not a PDF, 413 beyond `max_upload_mb` or `max_pages`, 422 a PDF poppler cannot render, 503 with
 `Retry-After` when too many documents are waiting, 504 when more than `max_skipped_pages` pages
 took too long to render, or all of them.
+
+### The page
+
+`GET /` is a page to try the service on documents and look at what it finds:
+
+![The page: the documents on the left, the pages with the areas in the middle, the types on the right](docs/page.png)
+
+- **Drop** PDF files, or a folder of them, on the frame at the top, or click it to choose them.
+  Each file is sent to `/process`, three at a time, and listed on the left with its pages,
+  its areas and the time it took, or the error of the service.
+- **The document** that is selected is shown in the middle, with the areas drawn on its pages.
+  The browser draws the pages itself, from the file it has, with
+  [PDF.js](https://mozilla.github.io/pdf.js/): nothing but `/process` is asked of the service,
+  and nothing is kept on it. *boxes ▸* goes to the next page with a box that is shown.
+- **On the right**, tick the types to show: figure, table, paratext.
+
+PDF.js comes with the package ([`grobid_layout/web/vendor`](grobid_layout/web/vendor/README.md)):
+the page needs no other site, and works on a machine without access to the internet.
 
 ### Health
 
